@@ -7,7 +7,7 @@
 #include "locks.h"
 #include "diag.h"
 #include "devmgr/devmgr_ipc.h"
-#include <vector>
+#include <list>
 
 struct loadingDevice {
 	thread_num driver;
@@ -17,7 +17,7 @@ struct loadingDevice {
 // A list of devices which are being added at the moment.
 // Should really be a balancing tree, and information about devices
 // should probably still be kept once they've been loaded.
-std::vector<loadingDevice> loadingQueue;
+std::list<loadingDevice> loadingQueue;
 
 // Threads are only created here for long blocking operations
 // (like, potentially, loading a driver).
@@ -68,7 +68,7 @@ extern "C" void entry() {
 		char buffer[1024];
 		devmgr_request * r = reinterpret_cast<devmgr_request *>(
 			&buffer[0]);
-		std::vector<loadingDevice>::iterator i;
+		std::list<loadingDevice>::iterator i;
 		
 		receive_ipc(&sender, &code, buffer, 1024, NULL, 0);
 		
