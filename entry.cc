@@ -7,6 +7,8 @@
 #include "locks.h"
 #include "diag.h"
 #include "devmgr/devmgr_ipc.h"
+#include "elfload.h"
+#include "os"
 #include <list>
 
 struct loadingDevice {
@@ -62,6 +64,23 @@ extern "C" void entry() {
 	
 	dprintf(" done.\n");
 	
+	// Load all modules which haven't yet been launched (the kernel starts the
+	// ones with the BFOS header: the rest are left to elfload)
+	char name[16];
+	size_t size;
+	for (unsigned int i = 0; get_module_name(i, name, 16, &size); i++) {
+		thread_sleep(100);
+		if (size != 0) {
+			dprintf("Launching %s...\n", name);
+			
+			block_ptr<char> area(size);
+			thread_num new_thread;
+			if (!area.valid()) continue;
+			if (!map_module(i, area, size)) continue;
+			if (elfload_ipc(area, size, &new_thread) != CODE_ELF_OK) continue;
+		}
+	}
+
 	while(1) {
 		u32 code;
 		thread_num sender;

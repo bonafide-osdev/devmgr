@@ -2,7 +2,7 @@
 #include "devmgr/devmgr.h"
 #include "diag.h"
 
-static struct hash_entry pci_bus = { "pci", hash_str(0, "PCI bus"),
+static struct hash_entry pci_bus = { "pci.bin", hash_str(0, "PCI bus"),
 	{(pid_t)-1, (tid_t)-1}};
 	
 bool find_driver(hash_t id, struct hash_entry * entry) {
