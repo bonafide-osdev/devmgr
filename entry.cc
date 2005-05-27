@@ -8,7 +8,7 @@
 #include "diag.h"
 #include "devmgr/devmgr_ipc.h"
 #include "elfload.h"
-#include "os"
+#include "os.h"
 #include <list>
 
 struct loadingDevice {
