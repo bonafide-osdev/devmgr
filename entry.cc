@@ -69,7 +69,6 @@ extern "C" void entry() {
 	char name[16];
 	size_t size;
 	for (unsigned int i = 0; get_module_name(i, name, 16, &size); i++) {
-		thread_sleep(100);
 		if (size != 0) {
 			dprintf("Launching %s...\n", name);
 			
