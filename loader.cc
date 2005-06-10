@@ -6,7 +6,7 @@
 #include "diag.h"
 #include "elfload.h"
 
-static thread_num invalid = {(pid_t)-1, (tid_t)-1};
+namespace { thread_num invalid = {(pid_t)-1, (tid_t)-1}; }
 
 thread_num load_driver(const char * name) {
 	// Look for this driver...
