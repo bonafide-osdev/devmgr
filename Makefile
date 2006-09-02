@@ -1,6 +1,7 @@
-# devmgr: the device manager (svn r625)
 MODULE_NAME = devmgr
-CPP_CODE = entry.cc finder.cc loader.cc
-LDOPTS += $(STAGING)/lib/libdevmgr.a
+C_CODE = main.c devmgr.c
+ASM_CODE =
+CLEAN =
+ALL_TARGETS =
 
-include $(BUILD_HELPERS)/Makefile.user-c++
+include $(BUILD_HELPERS)/Makefile.user
