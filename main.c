@@ -12,8 +12,8 @@
 //	share resources (with the auth engines help)
 //	hand devices back in the (un)likely event of a driver failure
 
-#include "os.h"
-#include "diag.h"
+#include "os/os.h"
+#include "extra/diag.h"
 
 #include "devmgr_structs.h"
 

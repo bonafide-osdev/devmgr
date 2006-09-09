@@ -3,10 +3,10 @@
 // is copyright 2006 ScottNZ LTD, ALL RIGHTS RESERVED
 // this code is covered by the BGL (BFOS Global License)
 
-#include "os.h"
+#include "os/os.h"
 #include "stdlib.h"
 #include "string.h"
-#include "diag.h"
+#include "extra/diag.h"
 
 #include "devmgr_structs.h"
 

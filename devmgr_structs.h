@@ -6,8 +6,8 @@
 #ifndef devmgr_structs_h
 #define devmgr_structs_h
 
-#include "types.h"
-#include "cap.h"
+#include "os/types.h"
+#include "os/cap.h"
 
 struct classname {
 	u32 id; // class id
