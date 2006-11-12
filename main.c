@@ -13,17 +13,53 @@
 //	hand devices back in the (un)likely event of a driver failure
 
 #include "os/os.h"
+#include "stdlib.h"
+#include "string.h"
 #include "extra/diag.h"
+#include "devmgr/devmgr.h"
 
 #include "devmgr_structs.h"
 
-void entry(void){
-	if(!init_structs()){
+// Deal with a packet, and the caps that came with it
+static void do_packet(char *data, size_t size, const cap_id *caps){
+	devmgr_packet *dp = (devmgr_packet *)data;
+	if(size < sizeof(devmgr_packet) || size - sizeof(devmgr_packet) < dp->data_length){
+		debug_printf("DevMgr: bad packet (%u)\n", (unsigned)size);
 		return;
 	}
-	debug_printf("DEVMGR: started\n");
-	
+	switch(dp->type){
+		case DEVMGR_ADD_DRIVER: {
+			devmgr_add_driver *dad = (devmgr_add_driver *)dp->data;
+			if(caps[0] == 0 || dp->data_length < sizeof(devmgr_add_driver) || dad->driver < 0 || dp->data_length - sizeof(devmgr_add_driver) != (size_t)dad->driver + 1 || dad->name[dad->driver] != '\0'){
+				debug_printf("DevMgr: bad driver\n");
+				break;
+			}
+			debug_printf("DevMgr: We got a packet about %s, cap = 0x%x\n", dad->name, caps[0]);
+			break;
+		}
+		default:
+			debug_printf("DevMgr: didnt understand 0x%x\n", dp->type);
+			break;
+	}
+}
+
+#define DATA_SIZE 4096
+#define CAPS 10
+
+void entry(void){
+	char *data = malloc(DATA_SIZE);
+	if(!init_structs() || data == NULL){
+		debug_printf("DevMgr: no memory\n");
+		return;
+	}
+	debug_printf("Hello from DevMgr\n");
 	while(1){
-		yield(); // (there's nothing to do yet)
+		cap_id from = 0; // (from anyone)
+		cap_id caps[CAPS];
+		memset(caps, 0, sizeof(caps)); // (those that don't come stay 0)
+		size_t s = ipc_recv(&from, data, DATA_SIZE, caps, CAPS, true);
+		if(s > 0){ // (it doesn't wait yet)
+			do_packet(data, s, caps);
+		}
 	}
 }

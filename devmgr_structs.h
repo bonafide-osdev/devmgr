@@ -50,5 +50,9 @@ struct d_system {
 extern struct d_system *d_system;
 
 bool init_structs(void);
+// The id of what has this name (0 if there isn't one)
+u32 busid_find(const char *name);
+u32 subid_find(const char *name);
+u32 typeid_find(const char *name);
 
 #endif

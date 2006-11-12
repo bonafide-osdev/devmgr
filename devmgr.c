@@ -21,3 +21,24 @@ bool init_structs(void){
 	memset(d_system, 0, sizeof(struct d_system)); // (nothing in it)
 	return true;
 }
+
+static u32 find_id(struct classname **names, int count, const char *name){
+	for(int i = 0; i < count; i++){
+		if(strcmp(name, names[i]->name) == 0){
+			return names[i]->id;
+		}
+	}
+	return 0;
+}
+
+u32 busid_find(const char *name){
+	return find_id(d_system->busname, d_system->bus_c, name);
+}
+
+u32 subid_find(const char *name){
+	return find_id(d_system->subname, d_system->sub_c, name);
+}
+
+u32 typeid_find(const char *name){
+	return find_id(d_system->typename, d_system->type_c, name);
+}
