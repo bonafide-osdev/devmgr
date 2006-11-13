@@ -20,8 +20,8 @@
 
 #include "devmgr_structs.h"
 
-// Deal with a packet, and the caps that came with it
-static void do_packet(char *data, size_t size, const cap_id *caps){
+// Deal with a packet, who it's from, and the caps that came with it
+static void do_packet(cap_id from, char *data, size_t size, const cap_id *caps){
 	devmgr_packet *dp = (devmgr_packet *)data;
 	if(size < sizeof(devmgr_packet) || size - sizeof(devmgr_packet) < dp->data_length){
 		debug_printf("DevMgr: bad packet (%u)\n", (unsigned)size);
@@ -30,15 +30,18 @@ static void do_packet(char *data, size_t size, const cap_id *caps){
 	switch(dp->type){
 		case DEVMGR_ADD_DRIVER: {
 			devmgr_add_driver *dad = (devmgr_add_driver *)dp->data;
-			if(caps[0] == 0 || dp->data_length < sizeof(devmgr_add_driver) || dad->driver < 0 || dp->data_length - sizeof(devmgr_add_driver) != (size_t)dad->driver + 1 || dad->name[dad->driver] != '\0'){
+			if(caps[0].id == 0 || dp->data_length < sizeof(devmgr_add_driver) || dad->driver < 0 || dp->data_length - sizeof(devmgr_add_driver) != (size_t)dad->driver + 1 || dad->name[dad->driver] != '\0'){
 				debug_printf("DevMgr: bad driver\n");
 				break;
 			}
-			debug_printf("DevMgr: We got a packet about %s, cap = 0x%x\n", dad->name, caps[0]);
+			debug_printf("DevMgr: We got a packet about %s, cap = 0x%x\n", dad->name, caps[0].id);
+			if(!ipc_reply(caps[0], data, size, NULL, 0)){
+				debug_printf("DevMgr: Couldn't talk to it\n");
+			}
 			break;
 		}
 		default:
-			debug_printf("DevMgr: didnt understand 0x%x\n", dp->type);
+			debug_printf("DevMgr: Packet is about 0x%x, from 0x%x, first cap = 0x%x\n", dp->type, from.id, caps[0].id);
 			break;
 	}
 }
@@ -52,14 +55,14 @@ void entry(void){
 		debug_printf("DevMgr: no memory\n");
 		return;
 	}
-	debug_printf("Hello from DevMgr\n");
+	debug_printf("This is DevMgr, I will be your hotplugger today\n");
 	while(1){
-		cap_id from = 0; // (from anyone)
+		cap_id from = { CAP_ALL }; // (from anyone)
 		cap_id caps[CAPS];
 		memset(caps, 0, sizeof(caps)); // (those that don't come stay 0)
 		size_t s = ipc_recv(&from, data, DATA_SIZE, caps, CAPS, true);
 		if(s > 0){ // (it doesn't wait yet)
-			do_packet(data, s, caps);
+			do_packet(from, data, s, caps);
 		}
 	}
 }
