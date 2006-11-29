@@ -16,10 +16,14 @@ struct classname {
 	char name[];
 };
 
+// which sort of class is it ?
+enum class_type { no_class, bus_class, type_class, subtype_class };
+
 // a device driver
 struct driver {
-	u32 id;
-	u32 devclass;
+	u32 id; // our id for them
+	enum class_type type; // which class type is the devclass ?
+	u32 devclass; // id of the class
 	cap_id cap; // how to contact
 	int nlen;
 	char name[]; // drivers name (for keeping devices during restart)
@@ -45,6 +49,7 @@ struct d_system {
 	int drivers_c;
 	struct device **devices;
 	int devices_c;
+	u32 uid; // the last id that was used
 };
 
 extern struct d_system *d_system;
@@ -54,5 +59,11 @@ bool init_structs(void);
 u32 busid_find(const char *name);
 u32 subid_find(const char *name);
 u32 typeid_find(const char *name);
+// Add one, if there isn't one yet, and return its id (0: there's no memory)
+u32 bus_add(const char *name);
+u32 sub_add(const char *name, u32 type);
+u32 type_add(const char *name);
+// Add a driver for a class, with a cap to talk to it. Returns its id (0: it can't be)
+u32 driver_add(enum class_type type, u32 devclass, const char *name, cap_id cap);
 
 #endif

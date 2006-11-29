@@ -40,6 +40,19 @@ static void do_packet(cap_id from, char *data, size_t size, const cap_id *caps){
 			}
 			break;
 		}
+		case DEVMGR_ADD_BUS: {
+			devmgr_add_bus *dab = (devmgr_add_bus *)dp->data;
+			if(dp->data_length != sizeof(devmgr_add_bus) || memchr(dab->name, '\0', sizeof(dab->name)) == NULL){
+				debug_printf("DevMgr: bad bus\n");
+				break;
+			}
+			dab->id = driver_add(bus_class, bus_add(dab->name), dab->name, from);
+			debug_printf("DevMgr: we have a new bus driver for '%s', cap = 0x%x, id = %u\n", dab->name, from.id, dab->id);
+			if(!ipc_reply(from, data, sizeof(devmgr_packet) + sizeof(devmgr_add_bus), NULL, 0)){
+				debug_printf("DevMgr: Couldn't talk to it\n");
+			}
+			break;
+		}
 		default:
 			debug_printf("DevMgr: Packet is about 0x%x, from 0x%x, first cap = 0x%x\n", dp->type, from.id, caps[0].id);
 			break;
