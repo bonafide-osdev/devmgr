@@ -46,9 +46,23 @@ static void do_packet(cap_id from, char *data, size_t size, const cap_id *caps){
 				debug_printf("DevMgr: bad bus\n");
 				break;
 			}
-			dab->id = driver_add(bus_class, bus_add(dab->name), dab->name, from);
-			debug_printf("DevMgr: we have a new bus driver for '%s', cap = 0x%x, id = %u\n", dab->name, from.id, dab->id);
+			dab->id = bus_add(dab->name);
+			dab->id2 = driver_add(bus_class, dab->id, dab->name, from);
+			debug_printf("DevMgr: we have a new bus driver for '%s', cap = 0x%x, ids = %u and %u\n", dab->name, from.id, dab->id, dab->id2);
 			if(!ipc_reply(from, data, sizeof(devmgr_packet) + sizeof(devmgr_add_bus), NULL, 0)){
+				debug_printf("DevMgr: Couldn't talk to it\n");
+			}
+			break;
+		}
+		case DEVMGR_BUS_ADD_DEVICE: {
+			devmgr_bus_add_device *dbad = (devmgr_bus_add_device *)dp->data;
+			if(dp->data_length != sizeof(devmgr_bus_add_device) || !check_drivid(dbad->busid, from)){
+				debug_printf("DevMgr: bad device\n");
+				break;
+			}
+			dbad->status = device_add(dbad->id, dbad->busid, dbad->status);
+			debug_printf("DevMgr: completed adding device (0x%x) given id %u\n", dbad->id, dbad->status);
+			if(!ipc_reply(from, data, sizeof(devmgr_packet) + sizeof(devmgr_bus_add_device), NULL, 0)){
 				debug_printf("DevMgr: Couldn't talk to it\n");
 			}
 			break;
