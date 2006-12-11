@@ -62,9 +62,32 @@ static void do_packet(cap_id from, char *data, size_t size, const cap_id *caps){
 			}
 			dbad->status = device_add(dbad->id, dbad->busid, dbad->status);
 			debug_printf("DevMgr: completed adding device (0x%x) given id %u\n", dbad->id, dbad->status);
+			bool added = (dbad->status != 0);
+			u32 id = dbad->id;
 			if(!ipc_reply(from, data, sizeof(devmgr_packet) + sizeof(devmgr_bus_add_device), NULL, 0)){
 				debug_printf("DevMgr: Couldn't talk to it\n");
+				break;
 			}
+			if(added){ // what is it ?
+				devmgr_bus_get_info *dbgi = (devmgr_bus_get_info *)dp->data;
+				dp->type = DEVMGR_BUS_GET_INFO;
+				dp->data_length = sizeof(devmgr_bus_get_info);
+				dbgi->id = id;
+				dbgi->dit = devmgr_vendev;
+				dbgi->len = 0;
+				if(!ipc_reply(from, data, sizeof(devmgr_packet) + sizeof(devmgr_bus_get_info), NULL, 0)){
+					debug_printf("DevMgr: Couldn't ask it\n");
+				}
+			}
+			break;
+		}
+		case DEVMGR_BUS_GET_INFO: { // (the answer)
+			devmgr_bus_get_info *dbgi = (devmgr_bus_get_info *)dp->data;
+			if(dp->data_length != sizeof(devmgr_bus_get_info) + sizeof(devmgr_bus_get_info_part) || dbgi->len != 1){
+				debug_printf("DevMgr: bad info\n");
+				break;
+			}
+			debug_printf("DevMgr: 0x%x:%u was telling us its %u is %x:%x:%x\n", from.id, dbgi->id, dbgi->dit, (u32)dbgi->info[0].start, (u32)dbgi->info[0].length, (u32)dbgi->info[0].extra);
 			break;
 		}
 		default:
