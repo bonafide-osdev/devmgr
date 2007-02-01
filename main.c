@@ -99,11 +99,11 @@ static void do_packet(cap_id from, char *data, size_t size, const cap_id *caps){
 #define DATA_SIZE 4096
 #define CAPS 10
 
-void entry(void){
+int main(void){
 	char *data = malloc(DATA_SIZE);
 	if(!init_structs() || data == NULL){
 		debug_printf("DevMgr: no memory\n");
-		return;
+		return 1;
 	}
 	debug_printf("This is DevMgr, I will be your hotplugger today\n");
 	while(1){
