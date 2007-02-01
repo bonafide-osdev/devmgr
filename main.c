@@ -12,7 +12,7 @@
 //	share resources (with the auth engines help)
 //	hand devices back in the (un)likely event of a driver failure
 
-#include "os/os.h"
+#include "sys/os.h"
 #include "stdlib.h"
 #include "string.h"
 #include "extra/diag.h"
