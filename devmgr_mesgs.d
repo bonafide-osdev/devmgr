@@ -1,0 +1,104 @@
+//              ---- devmgr_mesgs.d ----
+// this source code (making up part of the devmgr engine)
+// is copyright 2006-2007 ScottNZ LTD, ALL RIGHTS RESERVED
+// this code is covered by the BGL (BFOS Global License)
+
+// What devmgr is sent, and sends: the same as libc's devmgr/devmgr.h, which says
+// what each is for
+module devmgr_mesgs;
+
+enum DEVMGR_ADD_DRIVER = 0xDAD;
+enum DEVMGR_ADD_BUS = 0xDAB;
+enum DEVMGR_BUS_ADD_DEVICE = 0xDBAD;
+enum DEVMGR_BUS_GET_INFO = 0xDB61;
+
+extern (C):
+
+struct devmgr_packet
+{
+	uint type;
+	uint data_length; // (without this header)
+}
+
+struct devmgr_add_driver
+{
+	devmgr_packet header;
+	uint id;
+	char[24] name;
+}
+
+struct devmgr_bus_ids
+{
+	uint DMB; // DevMgr assigned id for the bus
+	uint DMD; // DevMgr assigned id for bus driver
+	uint D; // drivers id for the bus
+}
+
+struct devmgr_add_bus
+{
+	devmgr_packet header;
+	char[16] name;
+	devmgr_bus_ids id;
+}
+
+enum DEVICE_CONNECTED = 0x1;
+enum DEVICE_ACTIVE = 0x2;
+
+struct devmgr_bus_add_device
+{
+	devmgr_packet header;
+	devmgr_bus_ids id;
+	uint DMid; // DevMgr's id for this device
+	uint Did; // Driver's id for this device
+	uint status;
+}
+
+enum devmgr_info_type : uint { none, io, irq, mem, vendev, cust }
+
+struct devmgr_bus_get_info_part
+{
+	ulong start; // the start of w/e has been requested
+	ulong length; // how long it is
+	ulong extra; // anything extra that should be known
+}
+
+struct devmgr_bus_get_info
+{
+	devmgr_packet header;
+	devmgr_bus_ids id;
+	uint DMid;
+	uint Did;
+	devmgr_info_type dit; // what info is being requested (returned)
+	devmgr_bus_get_info_part info; // the requested information
+}
+
+// (as C has them)
+static assert(devmgr_add_driver.sizeof == 36 && devmgr_add_bus.sizeof == 36);
+static assert(devmgr_bus_add_device.sizeof == 32 && devmgr_bus_get_info.sizeof == 56);
+
+/// A packet of this type, with its header filled in
+T packet(T)(uint type)
+{
+	T p;
+	p.header.type = type;
+	p.header.data_length = T.sizeof - devmgr_packet.sizeof;
+	return p;
+}
+
+/// The packet in a message, or null if it isn't one of these
+T* packetIn(T)(void[] message)
+{
+	auto p = cast(T*)message.ptr;
+	if (message.length != T.sizeof || p.header.data_length != T.sizeof - devmgr_packet.sizeof)
+		return null;
+	return p;
+}
+
+/// The name in a packet: what's before its 0 (null if it doesn't have one)
+string nameIn(const(char)[] field)
+{
+	foreach (i, c; field)
+		if (c == '\0')
+			return field[0 .. i].idup;
+	return null;
+}

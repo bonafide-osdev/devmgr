@@ -1,0 +1,165 @@
+//              ---- main.d ----
+// this source code (making up part of the devmgr engine)
+// is copyright 2006-2007 ScottNZ LTD, ALL RIGHTS RESERVED
+// this code is covered by the BGL (BFOS Global License)
+
+// we have serveral jobs but mostly
+// we know all the device drivers
+// we know all the devices
+
+// this means we can:
+//	provide hotplugging
+//	share resources (with the auth engines help)
+//	hand devices back in the (un)likely event of a driver failure
+
+module main;
+
+import core.stdc.stdio : debug_printf;
+import core.sys.bfos.os : set_description;
+import devmgr_classes;
+import devmgr_mesgs;
+import os.ipc;
+
+/// Send an answer
+void send(T)(driver to, ref T p)
+{
+	if (!to.ipc.send((&p)[0 .. 1]))
+		debug_printf("DevMgr: Couldn't talk to %.*s\n", cast(int)to.name.length, to.name.ptr);
+}
+
+/// loader has told us about a driver, with a cap for it
+void addDriver(ref const devmgr_add_driver dad, cap_id cap)
+{
+	string name = nameIn(dad.name);
+	if (cap.id == 0 || name is null)
+	{
+		debug_printf("DevMgr: bad driver\n");
+		return;
+	}
+	auto d = new driver(cast(uint)devmgr_system.drivers.length + 1, new IPC(cap), name);
+	devmgr_system.drivers ~= d;
+	debug_printf("DevMgr: We got a packet about %s, cap = 0x%x, id = %u\n", dad.name.ptr, cap.id, d.id);
+	// Tell it who it is, and who we are
+	auto answer = packet!devmgr_add_driver(DEVMGR_ADD_DRIVER);
+	answer.id = d.id;
+	answer.name = dad.name;
+	send(d, answer);
+}
+
+/// The driver with this id, if that's who sent the packet
+driver sender(uint id, cap_id from)
+{
+	driver d = devmgr_system.drivers.find(id);
+	return d !is null && d.ipc.cap == from ? d : null;
+}
+
+/// A driver has a bus
+void addBus(ref const devmgr_add_bus dab, cap_id from)
+{
+	driver d = sender(dab.id.DMD, from);
+	string name = nameIn(dab.name);
+	if (d is null || name is null)
+	{
+		debug_printf("DevMgr: bad bus\n");
+		return;
+	}
+	auto b = new bus(cast(uint)devmgr_system.buses.length + 1, dab.id.D, name, d);
+	devmgr_system.buses ~= b;
+	d.type = TYPE.bus;
+	debug_printf("DevMgr: we have a new bus driver for '%s', cap = 0x%x, ids = %u and %u\n", dab.name.ptr, from.id, b.id, d.id);
+	devmgr_add_bus answer = dab;
+	answer.id.DMB = b.id;
+	send(d, answer);
+}
+
+/// The bus that a packet's about, if it's one of the sender's
+bus busOf(ref const devmgr_bus_ids id, cap_id from)
+{
+	driver d = sender(id.DMD, from);
+	bus b = devmgr_system.buses.find(id.DMB);
+	return d !is null && b !is null && b.driv is d ? b : null;
+}
+
+/// A bus has a device
+void addDevice(ref const devmgr_bus_add_device dbad, cap_id from)
+{
+	bus b = busOf(dbad.id, from);
+	if (b is null)
+	{
+		debug_printf("DevMgr: bad device\n");
+		return;
+	}
+	foreach (other; devmgr_system.devices)
+		if (other.Bus is b && other.busid == dbad.Did)
+		{
+			// (the driver for it would need to know about this)
+			debug_printf("DevMgr: warning ignoring bus add device for existing device !!!!\n");
+			return;
+		}
+	auto dev = new device(cast(uint)devmgr_system.devices.length + 1, b, dbad.Did, (dbad.status & DEVICE_ACTIVE) != 0);
+	devmgr_system.devices ~= dev;
+	debug_printf("DevMgr: completed adding device (0x%x) given id %u\n", dbad.Did, dev.id);
+	devmgr_bus_add_device answer = dbad;
+	answer.DMid = dev.id;
+	send(b.driv, answer);
+	if (!dev.askInfo(devmgr_info_type.vendev))
+		debug_printf("DevMgr: Couldn't ask what it is\n");
+}
+
+/// A bus has said something about a device
+void gotInfo(ref const devmgr_bus_get_info dbgi, cap_id from)
+{
+	bus b = busOf(dbgi.id, from);
+	device dev = devmgr_system.devices.find(dbgi.DMid);
+	if (b is null || dev is null || dev.Bus !is b || dev.busid != dbgi.Did)
+	{
+		debug_printf("DevMgr: bad info\n");
+		return;
+	}
+	dev.setInfo(dbgi);
+}
+
+/// Deal with a message, who it's from, and the caps that came with it
+void doPacket(cap_id from, void[] message, const cap_id[] caps)
+{
+	const type = message.length >= devmgr_packet.sizeof ? (cast(devmgr_packet*)message.ptr).type : 0;
+	switch (type)
+	{
+		case DEVMGR_ADD_DRIVER:
+			if (auto dad = packetIn!devmgr_add_driver(message))
+				return addDriver(*dad, caps[0]);
+			break;
+		case DEVMGR_ADD_BUS:
+			if (auto dab = packetIn!devmgr_add_bus(message))
+				return addBus(*dab, from);
+			break;
+		case DEVMGR_BUS_ADD_DEVICE:
+			if (auto dbad = packetIn!devmgr_bus_add_device(message))
+				return addDevice(*dbad, from);
+			break;
+		case DEVMGR_BUS_GET_INFO:
+			if (auto dbgi = packetIn!devmgr_bus_get_info(message))
+				return gotInfo(*dbgi, from);
+			break;
+		default:
+			debug_printf("DevMgr: Packet is about 0x%x, from 0x%x, first cap = 0x%x\n", type, from.id, caps[0].id);
+			return;
+	}
+	debug_printf("DevMgr: bad packet (%u)\n", cast(uint)message.length);
+}
+
+int main()
+{
+	set_description("DevMgr");
+	debug_printf("This is DevMgr, I will be your hotplugger today\n");
+	auto listener = new IPCListener;
+	align(8) ubyte[4096] data;
+	while (true)
+	{
+		cap_id from;
+		cap_id[10] caps;
+		size_t s = listener.recv(from, data, caps);
+		if (s > 0) // (it doesn't wait yet)
+			doPacket(from, data[0 .. s], caps);
+	}
+}
