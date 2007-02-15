@@ -119,6 +119,22 @@ void gotInfo(ref const devmgr_bus_get_info dbgi, cap_id from)
 	dev.setInfo(dbgi);
 }
 
+/// A driver has said what it's called, and what it's for
+void setInfo(ref const devmgr_driver_set_info ddsi, cap_id from)
+{
+	driver d = sender(ddsi.id.DMD, from);
+	string name = nameIn(ddsi.name);
+	string className = nameIn(ddsi.classname);
+	string subclass = ddsi.subclass ? nameIn(ddsi.subclassname) : null;
+	if (d is null || name is null || className is null || (ddsi.subclass && subclass is null))
+	{
+		debug_printf("DevMgr: bad driver info\n");
+		return;
+	}
+	d.setInfo(name, className, subclass);
+	debug_printf("DevMgr: driver %u is '%s', for %s%s%s\n", d.id, ddsi.name.ptr, ddsi.classname.ptr, ddsi.subclass ? "/".ptr : "".ptr, ddsi.subclass ? ddsi.subclassname.ptr : "".ptr);
+}
+
 /// Deal with a message, who it's from, and the caps that came with it
 void doPacket(cap_id from, void[] message, const cap_id[] caps)
 {
@@ -140,6 +156,10 @@ void doPacket(cap_id from, void[] message, const cap_id[] caps)
 		case DEVMGR_BUS_GET_INFO:
 			if (auto dbgi = packetIn!devmgr_bus_get_info(message))
 				return gotInfo(*dbgi, from);
+			break;
+		case DEVMGR_DRIVER_SET_INFO:
+			if (auto ddsi = packetIn!devmgr_driver_set_info(message))
+				return setInfo(*ddsi, from);
 			break;
 		default:
 			debug_printf("DevMgr: Packet is about 0x%x, from 0x%x, first cap = 0x%x\n", type, from.id, caps[0].id);
