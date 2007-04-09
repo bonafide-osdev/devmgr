@@ -14,7 +14,7 @@
 
 module main;
 
-import core.stdc.stdio : debug_printf;
+import core.stdc.stdio : printf;
 import core.sys.bfos.os : set_description;
 import devmgr_classes;
 import devmgr_mesgs;
@@ -24,7 +24,7 @@ import os.ipc;
 void send(T)(driver to, ref T p)
 {
 	if (!to.ipc.send((&p)[0 .. 1]))
-		debug_printf("DevMgr: Couldn't talk to %.*s\n", cast(int)to.name.length, to.name.ptr);
+		printf("DevMgr: Couldn't talk to %.*s\n", cast(int)to.name.length, to.name.ptr);
 }
 
 /// loader has told us about a driver, with a cap for it
@@ -33,12 +33,12 @@ void addDriver(ref const devmgr_add_driver dad, cap_id cap)
 	string name = nameIn(dad.name);
 	if (cap.id == 0 || name is null)
 	{
-		debug_printf("DevMgr: bad driver\n");
+		printf("DevMgr: bad driver\n");
 		return;
 	}
 	auto d = new driver(cast(uint)devmgr_system.drivers.length + 1, new IPC(cap), name);
 	devmgr_system.drivers ~= d;
-	debug_printf("DevMgr: We got a packet about %s, cap = 0x%x, id = %u\n", dad.name.ptr, cap.id, d.id);
+	printf("DevMgr: We got a packet about %s, cap = 0x%x, id = %u\n", dad.name.ptr, cap.id, d.id);
 	// Tell it who it is, and who we are
 	auto answer = packet!devmgr_add_driver(DEVMGR_ADD_DRIVER);
 	answer.id = d.id;
@@ -60,13 +60,13 @@ void addBus(ref const devmgr_add_bus dab, cap_id from)
 	string name = nameIn(dab.name);
 	if (d is null || name is null)
 	{
-		debug_printf("DevMgr: bad bus\n");
+		printf("DevMgr: bad bus\n");
 		return;
 	}
 	auto b = new bus(cast(uint)devmgr_system.buses.length + 1, dab.id.D, name, d);
 	devmgr_system.buses ~= b;
 	d.type = TYPE.bus;
-	debug_printf("DevMgr: we have a new bus driver for '%s', cap = 0x%x, ids = %u and %u\n", dab.name.ptr, from.id, b.id, d.id);
+	printf("DevMgr: we have a new bus driver for '%s', cap = 0x%x, ids = %u and %u\n", dab.name.ptr, from.id, b.id, d.id);
 	devmgr_add_bus answer = dab;
 	answer.id.DMB = b.id;
 	send(d, answer);
@@ -86,24 +86,24 @@ void addDevice(ref const devmgr_bus_add_device dbad, cap_id from)
 	bus b = busOf(dbad.id, from);
 	if (b is null)
 	{
-		debug_printf("DevMgr: bad device\n");
+		printf("DevMgr: bad device\n");
 		return;
 	}
 	foreach (other; devmgr_system.devices)
 		if (other.Bus is b && other.busid == dbad.Did)
 		{
 			// (the driver for it would need to know about this)
-			debug_printf("DevMgr: warning ignoring bus add device for existing device !!!!\n");
+			printf("DevMgr: warning ignoring bus add device for existing device !!!!\n");
 			return;
 		}
 	auto dev = new device(cast(uint)devmgr_system.devices.length + 1, b, dbad.Did, (dbad.status & DEVICE_ACTIVE) != 0);
 	devmgr_system.devices ~= dev;
-	debug_printf("DevMgr: completed adding device (0x%x) given id %u\n", dbad.Did, dev.id);
+	printf("DevMgr: completed adding device (0x%x) given id %u\n", dbad.Did, dev.id);
 	devmgr_bus_add_device answer = dbad;
 	answer.DMid = dev.id;
 	send(b.driv, answer);
 	if (!dev.askInfo(devmgr_info_type.vendev))
-		debug_printf("DevMgr: Couldn't ask what it is\n");
+		printf("DevMgr: Couldn't ask what it is\n");
 }
 
 /// A bus has said something about a device
@@ -113,7 +113,7 @@ void gotInfo(ref const devmgr_bus_get_info dbgi, cap_id from)
 	device dev = devmgr_system.devices.find(dbgi.DMid);
 	if (b is null || dev is null || dev.Bus !is b || dev.busid != dbgi.Did)
 	{
-		debug_printf("DevMgr: bad info\n");
+		printf("DevMgr: bad info\n");
 		return;
 	}
 	dev.setInfo(dbgi);
@@ -128,11 +128,11 @@ void setInfo(ref const devmgr_driver_set_info ddsi, cap_id from)
 	string subclass = ddsi.subclass ? nameIn(ddsi.subclassname) : null;
 	if (d is null || name is null || className is null || (ddsi.subclass && subclass is null))
 	{
-		debug_printf("DevMgr: bad driver info\n");
+		printf("DevMgr: bad driver info\n");
 		return;
 	}
 	d.setInfo(name, className, subclass);
-	debug_printf("DevMgr: driver %u is '%s', for %s%s%s\n", d.id, ddsi.name.ptr, ddsi.classname.ptr, ddsi.subclass ? "/".ptr : "".ptr, ddsi.subclass ? ddsi.subclassname.ptr : "".ptr);
+	printf("DevMgr: driver %u is '%s', for %s%s%s\n", d.id, ddsi.name.ptr, ddsi.classname.ptr, ddsi.subclass ? "/".ptr : "".ptr, ddsi.subclass ? ddsi.subclassname.ptr : "".ptr);
 }
 
 /// Deal with a message, who it's from, and the caps that came with it
@@ -162,16 +162,16 @@ void doPacket(cap_id from, void[] message, const cap_id[] caps)
 				return setInfo(*ddsi, from);
 			break;
 		default:
-			debug_printf("DevMgr: Packet is about 0x%x, from 0x%x, first cap = 0x%x\n", type, from.id, caps[0].id);
+			printf("DevMgr: Packet is about 0x%x, from 0x%x, first cap = 0x%x\n", type, from.id, caps[0].id);
 			return;
 	}
-	debug_printf("DevMgr: bad packet (%u)\n", cast(uint)message.length);
+	printf("DevMgr: bad packet (%u)\n", cast(uint)message.length);
 }
 
 int main()
 {
 	set_description("DevMgr");
-	debug_printf("This is DevMgr, I will be your hotplugger today\n");
+	printf("This is DevMgr, I will be your hotplugger today\n");
 	auto listener = new IPCListener;
 	align(8) ubyte[4096] data;
 	while (true)

@@ -7,7 +7,7 @@ module device;
 
 import bus : bus;
 import classname : classname;
-import core.stdc.stdio : debug_printf;
+import core.stdc.stdio : printf;
 import devmgr_mesgs;
 import driver : driver;
 
@@ -60,10 +60,10 @@ class device
 			case devmgr_info_type.vendev:
 				venid = cast(uint)dbgi.info.start;
 				devid = cast(uint)dbgi.info.length;
-				debug_printf("DevMgr: 0x%x on '%.*s' (id %u) is %x from %x\n", busid, cast(int)Bus.name.length, Bus.name.ptr, id, devid, venid);
+				printf("DevMgr: 0x%x on '%.*s' (id %u) is %x from %x\n", busid, cast(int)Bus.name.length, Bus.name.ptr, id, devid, venid);
 				break;
 			default:
-				debug_printf("DevMgr: Didnt ask for %u\n", dbgi.dit);
+				printf("DevMgr: Didnt ask for %u\n", dbgi.dit);
 				break;
 		}
 	}
