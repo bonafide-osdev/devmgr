@@ -6,8 +6,17 @@
 module driver;
 
 import classname : classname;
+import core.stdc.stdio : printf;
 import devmgr_classes;
+import devmgr_mesgs;
 import os.ipc;
+
+/// A device that a driver can drive
+struct dv
+{
+	uint vend;
+	uint dev;
+}
 
 /// A driver, which loader told us about
 class driver
@@ -17,6 +26,8 @@ class driver
 	string name; // (for keeping devices during restart)
 	TYPE type; // what it's a driver for
 	classname devclass; // which class of devices (or part of one: subtype)
+	device[] devs; // its devices (its id for each is a place in this, from 1)
+	dv[] wanted; // what it can drive
 
 	this(uint id, IPC ipc, string name)
 	{
@@ -36,5 +47,48 @@ class driver
 			devclass = findClass(subclass, devclass);
 			type = TYPE.subtype;
 		}
+	}
+
+	/// It can drive this sort of device: give it those that nothing else has
+	void lookFor(dv l)
+	{
+		printf("DevMgr: '%.*s' is looking for %x by %x\n", cast(int)name.length, name.ptr, l.dev, l.vend);
+		wanted ~= l;
+		foreach (d; devmgr_system.devices)
+			if (likes(d))
+				connectTo(d);
+	}
+
+	/// Can it drive this ?
+	bool likes(const device d) const
+	{
+		foreach (l; wanted)
+			if (l.vend == d.venid && l.dev == d.devid)
+				return true;
+		return false;
+	}
+
+	/// Give it a device, and tell it. false: something else has it
+	bool connectTo(device d)
+	{
+		const Did = cast(uint)devs.length + 1;
+		if (!d.connectTo(this, Did))
+			return false;
+		devs ~= d;
+		printf("DevMgr: device %u goes to '%.*s'\n", d.id, cast(int)name.length, name.ptr);
+		auto ddfd = packet!devmgr_driver_find_device(DEVMGR_DRIVER_FIND_DEVICE);
+		ddfd.id.DMD = id;
+		ddfd.vend = d.venid;
+		ddfd.dev = d.devid;
+		ddfd.Did = Did;
+		send(ddfd);
+		return true;
+	}
+
+	/// Send it a packet
+	void send(T)(ref T p)
+	{
+		if (!ipc.send((&p)[0 .. 1]))
+			printf("DevMgr: Couldn't talk to %.*s\n", cast(int)name.length, name.ptr);
 	}
 }

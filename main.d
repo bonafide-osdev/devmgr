@@ -20,13 +20,6 @@ import devmgr_classes;
 import devmgr_mesgs;
 import os.ipc;
 
-/// Send an answer
-void send(T)(driver to, ref T p)
-{
-	if (!to.ipc.send((&p)[0 .. 1]))
-		printf("DevMgr: Couldn't talk to %.*s\n", cast(int)to.name.length, to.name.ptr);
-}
-
 /// loader has told us about a driver, with a cap for it
 void addDriver(ref const devmgr_add_driver dad, cap_id cap)
 {
@@ -43,7 +36,7 @@ void addDriver(ref const devmgr_add_driver dad, cap_id cap)
 	auto answer = packet!devmgr_add_driver(DEVMGR_ADD_DRIVER);
 	answer.id = d.id;
 	answer.name = dad.name;
-	send(d, answer);
+	d.send(answer);
 }
 
 /// The driver with this id, if that's who sent the packet
@@ -69,7 +62,7 @@ void addBus(ref const devmgr_add_bus dab, cap_id from)
 	printf("DevMgr: we have a new bus driver for '%s', cap = 0x%x, ids = %u and %u\n", dab.name.ptr, from.id, b.id, d.id);
 	devmgr_add_bus answer = dab;
 	answer.id.DMB = b.id;
-	send(d, answer);
+	d.send(answer);
 }
 
 /// The bus that a packet's about, if it's one of the sender's
@@ -101,7 +94,7 @@ void addDevice(ref const devmgr_bus_add_device dbad, cap_id from)
 	printf("DevMgr: completed adding device (0x%x) given id %u\n", dbad.Did, dev.id);
 	devmgr_bus_add_device answer = dbad;
 	answer.DMid = dev.id;
-	send(b.driv, answer);
+	b.driv.send(answer);
 	if (!dev.askInfo(devmgr_info_type.vendev))
 		printf("DevMgr: Couldn't ask what it is\n");
 }
@@ -135,6 +128,15 @@ void setInfo(ref const devmgr_driver_set_info ddsi, cap_id from)
 	printf("DevMgr: driver %u is '%s', for %s%s%s\n", d.id, ddsi.name.ptr, ddsi.classname.ptr, ddsi.subclass ? "/".ptr : "".ptr, ddsi.subclass ? ddsi.subclassname.ptr : "".ptr);
 }
 
+/// A driver has said what it can drive
+void findDevice(ref const devmgr_driver_find_device ddfd, cap_id from)
+{
+	if (driver d = sender(ddfd.id.DMD, from))
+		d.lookFor(dv(ddfd.vend, ddfd.dev));
+	else
+		printf("DevMgr: bad driver to find a device for\n");
+}
+
 /// Deal with a message, who it's from, and the caps that came with it
 void doPacket(cap_id from, void[] message, const cap_id[] caps)
 {
@@ -160,6 +162,10 @@ void doPacket(cap_id from, void[] message, const cap_id[] caps)
 		case DEVMGR_DRIVER_SET_INFO:
 			if (auto ddsi = packetIn!devmgr_driver_set_info(message))
 				return setInfo(*ddsi, from);
+			break;
+		case DEVMGR_DRIVER_FIND_DEVICE:
+			if (auto ddfd = packetIn!devmgr_driver_find_device(message))
+				return findDevice(*ddfd, from);
 			break;
 		default:
 			printf("DevMgr: Packet is about 0x%x, from 0x%x, first cap = 0x%x\n", type, from.id, caps[0].id);

@@ -8,6 +8,7 @@ module device;
 import bus : bus;
 import classname : classname;
 import core.stdc.stdio : printf;
+import devmgr_classes;
 import devmgr_mesgs;
 import driver : driver;
 
@@ -19,8 +20,8 @@ class device
 	classname dev; // what class is this device , ie "audio, video, hid"
 	classname sub; // more descriptive nature of this device
 	driver driv; // which driver is it ?
-	uint drivid; // id assigned by the driver
-	uint venid; // Vendors id
+	uint drivid; // the driver's id for it (its place in the driver's devs, from 1)
+	uint venid; // Vendors id (0: its bus hasn't said yet)
 	uint devid; // Device id
 	bool active; // is this device active ? (ie not powered down, suspended, etc)
 	bool exists = true; // is this device here ? (ie not disconnected)
@@ -61,10 +62,24 @@ class device
 				venid = cast(uint)dbgi.info.start;
 				devid = cast(uint)dbgi.info.length;
 				printf("DevMgr: 0x%x on '%.*s' (id %u) is %x from %x\n", busid, cast(int)Bus.name.length, Bus.name.ptr, id, devid, venid);
+				foreach (d; devmgr_system.drivers)
+					if (d.likes(this) && d.connectTo(this))
+						break;
 				break;
 			default:
 				printf("DevMgr: Didnt ask for %u\n", dbgi.dit);
 				break;
 		}
+	}
+
+	/// Give it to a driver, if nothing has it
+	bool connectTo(driver d, uint Did)
+	{
+		if (connected || locked)
+			return false;
+		connected = true;
+		driv = d;
+		drivid = Did;
+		return true;
 	}
 }
