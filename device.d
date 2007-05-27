@@ -43,13 +43,14 @@ class device
 	}
 
 	/// Ask its bus's driver what it is
-	bool askInfo(devmgr_info_type what)
+	bool askInfo(devmgr_info_type what, ulong extra = 0)
 	{
 		auto dbgi = packet!devmgr_bus_get_info(DEVMGR_BUS_GET_INFO);
 		dbgi.id = busIds;
 		dbgi.DMid = id;
 		dbgi.Did = busid;
 		dbgi.dit = what;
+		dbgi.info.extra = extra;
 		return Bus.driv.ipc.send((&dbgi)[0 .. 1]);
 	}
 
@@ -65,6 +66,13 @@ class device
 				foreach (d; devmgr_system.drivers)
 					if (d.likes(this) && d.connectTo(this))
 						break;
+				break;
+			case devmgr_info_type.io:
+			case devmgr_info_type.irq:
+			case devmgr_info_type.mem:
+			case devmgr_info_type.cust:
+				if (driv !is null) // (that's who asked)
+					driv.sendInfo(this, dbgi.dit, dbgi.info);
 				break;
 			default:
 				printf("DevMgr: Didnt ask for %u\n", dbgi.dit);

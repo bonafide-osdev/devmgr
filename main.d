@@ -137,6 +137,17 @@ void findDevice(ref const devmgr_driver_find_device ddfd, cap_id from)
 		printf("DevMgr: bad driver to find a device for\n");
 }
 
+/// A driver wants to know something about one of its devices: its bus knows
+void getInfo(ref const devmgr_device_get_info ddgi, cap_id from)
+{
+	driver d = sender(ddgi.id.DMD, from);
+	device dev = d is null ? null : d.devs.find(ddgi.Did);
+	if (dev is null)
+		printf("DevMgr: bad device to ask about\n");
+	else if (!dev.askInfo(ddgi.dit, ddgi.info.extra))
+		printf("DevMgr: Couldn't ask about it\n");
+}
+
 /// Deal with a message, who it's from, and the caps that came with it
 void doPacket(cap_id from, void[] message, const cap_id[] caps)
 {
@@ -166,6 +177,10 @@ void doPacket(cap_id from, void[] message, const cap_id[] caps)
 		case DEVMGR_DRIVER_FIND_DEVICE:
 			if (auto ddfd = packetIn!devmgr_driver_find_device(message))
 				return findDevice(*ddfd, from);
+			break;
+		case DEVMGR_DEVICE_GET_INFO:
+			if (auto ddgi = packetIn!devmgr_device_get_info(message))
+				return getInfo(*ddgi, from);
 			break;
 		default:
 			printf("DevMgr: Packet is about 0x%x, from 0x%x, first cap = 0x%x\n", type, from.id, caps[0].id);

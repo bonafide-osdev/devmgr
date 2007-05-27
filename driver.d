@@ -85,6 +85,17 @@ class driver
 		return true;
 	}
 
+	/// The answer to something that it asked about a device
+	void sendInfo(const device d, devmgr_info_type what, ref const devmgr_bus_get_info_part info)
+	{
+		auto ddgi = packet!devmgr_device_get_info(DEVMGR_DEVICE_GET_INFO);
+		ddgi.id.DMD = id;
+		ddgi.Did = d.drivid;
+		ddgi.dit = what;
+		ddgi.info = info;
+		send(ddgi);
+	}
+
 	/// Send it a packet
 	void send(T)(ref T p)
 	{

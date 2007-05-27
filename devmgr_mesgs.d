@@ -13,6 +13,7 @@ enum DEVMGR_BUS_ADD_DEVICE = 0xDBAD;
 enum DEVMGR_BUS_GET_INFO = 0xDB61;
 enum DEVMGR_DRIVER_SET_INFO = 0xDD51;
 enum DEVMGR_DRIVER_FIND_DEVICE = 0xDDFD;
+enum DEVMGR_DEVICE_GET_INFO = 0xDD61;
 
 extern (C):
 
@@ -98,11 +99,21 @@ struct devmgr_driver_find_device
 	uint Did; // the driver's id for the device
 }
 
+struct devmgr_device_get_info
+{
+	devmgr_packet header;
+	devmgr_driver_ids id;
+	uint Did;
+	devmgr_info_type dit;
+	uint pad;
+	devmgr_bus_get_info_part info;
+}
+
 // (as C has them)
 static assert(devmgr_add_driver.sizeof == 36 && devmgr_add_bus.sizeof == 36);
 static assert(devmgr_bus_add_device.sizeof == 32 && devmgr_bus_get_info.sizeof == 56);
 static assert(devmgr_driver_set_info.sizeof == 64);
-static assert(devmgr_driver_find_device.sizeof == 24);
+static assert(devmgr_driver_find_device.sizeof == 24 && devmgr_device_get_info.sizeof == 48);
 
 /// A packet of this type, with its header filled in
 T packet(T)(uint type)
