@@ -137,6 +137,24 @@ void findDevice(ref const devmgr_driver_find_device ddfd, cap_id from)
 		printf("DevMgr: bad driver to find a device for\n");
 }
 
+/// A driver has a device that isn't on a bus
+void addOwnDevice(ref const devmgr_driver_add_device ddad, cap_id from)
+{
+	driver d = sender(ddad.id.DMD, from);
+	if (d is null)
+	{
+		printf("DevMgr: bad device\n");
+		return;
+	}
+	auto dev = new device(cast(uint)devmgr_system.devices.length + 1, d, ddad.Did, cast(uint)d.devs.length + 1);
+	devmgr_system.devices ~= dev;
+	d.devs ~= dev;
+	printf("DevMgr: '%.*s' has a device of its own (0x%x) given id %u\n", cast(int)d.name.length, d.name.ptr, ddad.Did, dev.id);
+	devmgr_driver_add_device answer = ddad;
+	answer.DMid = dev.id;
+	d.send(answer);
+}
+
 /// A driver wants to know something about one of its devices: its bus knows
 void getInfo(ref const devmgr_device_get_info ddgi, cap_id from)
 {
@@ -181,6 +199,10 @@ void doPacket(cap_id from, void[] message, const cap_id[] caps)
 		case DEVMGR_DEVICE_GET_INFO:
 			if (auto ddgi = packetIn!devmgr_device_get_info(message))
 				return getInfo(*ddgi, from);
+			break;
+		case DEVMGR_DRIVER_ADD_DEVICE:
+			if (auto ddad = packetIn!devmgr_driver_add_device(message))
+				return addOwnDevice(*ddad, from);
 			break;
 		default:
 			printf("DevMgr: Packet is about 0x%x, from 0x%x, first cap = 0x%x\n", type, from.id, caps[0].id);

@@ -15,8 +15,8 @@ import driver : driver;
 class device
 {
 	const uint id; // id assigned by DevMgr
-	bus Bus; // which bus is this device on ? (pci, usb, firewire, isa [yuk])
-	const uint busid; // id assigned by the bus driver
+	bus Bus; // which bus is this device on ? (pci, usb, firewire, isa [yuk]). null: it isn't
+	const uint busid; // id assigned by the bus driver (or its own, if it isn't on one)
 	classname dev; // what class is this device , ie "audio, video, hid"
 	classname sub; // more descriptive nature of this device
 	driver driv; // which driver is it ?
@@ -36,6 +36,16 @@ class device
 		this.active = active;
 	}
 
+	/// One that isn't on a bus, which its driver told us about
+	this(uint id, driver d, uint Did, uint drivid)
+	{
+		this(id, null, Did, true);
+		driv = d;
+		this.drivid = drivid;
+		sub = d.devclass;
+		connected = true;
+	}
+
 	/// How packets say which bus it's on
 	devmgr_bus_ids busIds() const
 	{
@@ -45,6 +55,8 @@ class device
 	/// Ask its bus's driver what it is
 	bool askInfo(devmgr_info_type what, ulong extra = 0)
 	{
+		if (Bus is null)
+			return false; // (its driver knows more than we do)
 		auto dbgi = packet!devmgr_bus_get_info(DEVMGR_BUS_GET_INFO);
 		dbgi.id = busIds;
 		dbgi.DMid = id;

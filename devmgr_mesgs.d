@@ -14,6 +14,7 @@ enum DEVMGR_BUS_GET_INFO = 0xDB61;
 enum DEVMGR_DRIVER_SET_INFO = 0xDD51;
 enum DEVMGR_DRIVER_FIND_DEVICE = 0xDDFD;
 enum DEVMGR_DEVICE_GET_INFO = 0xDD61;
+enum DEVMGR_DRIVER_ADD_DEVICE = 0xDDAD;
 
 extern (C):
 
@@ -109,7 +110,16 @@ struct devmgr_device_get_info
 	devmgr_bus_get_info_part info;
 }
 
+struct devmgr_driver_add_device
+{
+	devmgr_packet header;
+	devmgr_driver_ids id;
+	uint DMid; // DevMgr's id for this device
+	uint Did; // Driver's id for this device
+}
+
 // (as C has them)
+static assert(devmgr_driver_add_device.sizeof == 20);
 static assert(devmgr_add_driver.sizeof == 36 && devmgr_add_bus.sizeof == 36);
 static assert(devmgr_bus_add_device.sizeof == 32 && devmgr_bus_get_info.sizeof == 56);
 static assert(devmgr_driver_set_info.sizeof == 64);
