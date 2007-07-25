@@ -137,6 +137,7 @@ struct devmgr_find_class
 {
 	devmgr_packet header;
 	uint id; // the engine's
+	uint wait; // answer once there is one
 	char[16] classname;
 }
 
@@ -154,7 +155,7 @@ struct auth_service_cap
 
 // (as C has them)
 static assert(devmgr_driver_add_device.sizeof == 20);
-static assert(devmgr_add_engine.sizeof == 12 && devmgr_find_class.sizeof == 28);
+static assert(devmgr_add_engine.sizeof == 12 && devmgr_find_class.sizeof == 32);
 static assert(devmgr_driver_engine_connect.sizeof == 12 && auth_service_cap.sizeof == 12);
 static assert(devmgr_add_driver.sizeof == 36 && devmgr_add_bus.sizeof == 36);
 static assert(devmgr_bus_add_device.sizeof == 32 && devmgr_bus_get_info.sizeof == 56);

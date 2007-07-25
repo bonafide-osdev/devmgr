@@ -162,10 +162,7 @@ void findForEngine(ref const devmgr_find_class defc, cap_id from)
 		printf("DevMgr: bad engine to find a driver for\n");
 		return;
 	}
-	devmgr_find_class answer = defc;
-	classname c = namedClass(nameIn(defc.classname));
-	if (c is null || !c.giveFirstDriver(e, answer))
-		e.send(answer);
+	e.want(defc);
 }
 
 /// A driver has a device that isn't on a bus
@@ -184,6 +181,8 @@ void addOwnDevice(ref const devmgr_driver_add_device ddad, cap_id from)
 	devmgr_driver_add_device answer = ddad;
 	answer.DMid = dev.id;
 	d.send(answer);
+	foreach (e; devmgr_system.engines)
+		e.offer();
 }
 
 /// A driver wants to know something about one of its devices: its bus knows

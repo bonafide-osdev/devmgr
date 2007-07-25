@@ -87,6 +87,8 @@ class driver
 		ddfd.dev = d.devid;
 		ddfd.Did = Did;
 		send(ddfd);
+		foreach (e; devmgr_system.engines)
+			e.offer();
 		return true;
 	}
 
