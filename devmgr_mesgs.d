@@ -151,12 +151,13 @@ struct auth_service_cap
 {
 	devmgr_packet header; // (auth's is the same)
 	cap_id cap; // to talk to the engine with
+	uint user; // (whose it is)
 }
 
 // (as C has them)
 static assert(devmgr_driver_add_device.sizeof == 20);
 static assert(devmgr_add_engine.sizeof == 12 && devmgr_find_class.sizeof == 32);
-static assert(devmgr_driver_engine_connect.sizeof == 12 && auth_service_cap.sizeof == 12);
+static assert(devmgr_driver_engine_connect.sizeof == 12 && auth_service_cap.sizeof == 16);
 static assert(devmgr_add_driver.sizeof == 36 && devmgr_add_bus.sizeof == 36);
 static assert(devmgr_bus_add_device.sizeof == 32 && devmgr_bus_get_info.sizeof == 56);
 static assert(devmgr_driver_set_info.sizeof == 64);
