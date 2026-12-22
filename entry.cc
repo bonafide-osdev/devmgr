@@ -7,13 +7,12 @@
 #include "locks.h"
 #include "diag.h"
 #include "devmgr/devmgr_ipc.h"
-#include "elfload.h"
 #include "os.h"
 #include <list>
 
 struct loadingDevice {
-	thread_num driver;
-	thread_num notifyOnLoad;
+	device_t driver;
+	device_t notifyOnLoad;
 };
 
 // A list of devices which are being added at the moment.
@@ -48,51 +47,40 @@ extern "C" void entry() {
 
 	init_hash.driver = load_driver(init_hash.name);
 				
-	if (init_hash.driver.pid == (pid_t)-1) {
+	if (init_hash.driver == INVALID_PID) {
 		dprintf("failed.\n");
 		return;
 	}
 				
-	init_r.all.new_device.parent.pid = (pid_t)-1;
-	init_r.all.new_device.parent.tid = (tid_t)-1;
+	init_r.all.new_device.parent = INVALID_PID;
 	init_r.all.new_device.yourself = init_hash.driver;
 	init_r.all.new_device.driver = devname;
 	init_r.all.new_device.device_type = init_hash.device_type;
 	init_r.all.new_device.size = sizeof(init_r);
 				
-	send_ipc(init_hash.driver, code_new_device, &init_r, sizeof(init_r), NULL, 0);
+	post_ipc(init_hash.driver, code_new_device, &init_r, sizeof(init_r), NULL, 0);
 	
 	dprintf(" done.\n");
 	
-	// Load all modules which haven't yet been launched (the kernel starts the
-	// ones with the BFOS header: the rest are left to elfload)
-	char name[16];
-	size_t size;
-	for (unsigned int i = 0; get_module_name(i, name, 16, &size); i++) {
-		if (size != 0) {
-			dprintf("Launching %s...\n", name);
-			
-			block_ptr<char> area(size);
-			thread_num new_thread;
-			if (!area.valid()) continue;
-			if (!map_module(i, area, size)) continue;
-			if (elfload_ipc(area, size, &new_thread) != CODE_ELF_OK) continue;
-		}
-	}
+	// (the kernel starts all the programs: there are none left to launch)
 
 	while(1) {
-		u32 code;
-		thread_num sender;
 		char buffer[1024];
 		devmgr_request * r = reinterpret_cast<devmgr_request *>(
 			&buffer[0]);
 		std::list<loadingDevice>::iterator i;
 		
-		receive_ipc(&sender, &code, buffer, 1024, NULL, 0);
+		struct ipc_mesg ipc_in = {};
+		ipc_in.to = INVALID_PID;
+		ipc_in.copy_data = buffer;
+		ipc_in.copy_length = sizeof(buffer);
+		receive_ipc(&ipc_in);
+		pid_t sender = ipc_in.to;
+		u32 code = ipc_in.message;
 		
 		switch(code) {
 			case code_new_device:
-				if (sender.pid != r->all.new_device.parent.pid)
+				if (sender != r->all.new_device.parent)
 					break;
 					
 				if (r->all.new_device.size > 1024)
@@ -102,23 +90,23 @@ extern "C" void entry() {
 				struct hash_entry hash;
 
 				if (!find_driver(r->all.new_device.driver, &hash)) {
-					thread_num result = {(pid_t)-1, (tid_t)-1};
-					send_ipc(sender, code_new_result, &result, sizeof(thread_num), NULL, 0);
+					device_t result = INVALID_PID;
+					post_ipc(sender, code_new_result, &result, sizeof(result), NULL, 0);
 					break;
 				}
 				
 				hash.driver = load_driver(hash.name);
 				
-				if (hash.driver.pid == (pid_t)-1) {
-					thread_num result = {(pid_t)-1, (tid_t)-1};
-					send_ipc(sender, code_new_result, &result, sizeof(thread_num), NULL, 0);
+				if (hash.driver == INVALID_PID) {
+					device_t result = INVALID_PID;
+					post_ipc(sender, code_new_result, &result, sizeof(result), NULL, 0);
 					break;
 				}
 				
 				r->all.new_device.yourself = hash.driver;
 				r->all.new_device.device_type = hash.device_type;
 				
-				send_ipc(hash.driver, code_new_device, r, r->all.new_device.size, NULL, 0);
+				post_ipc(hash.driver, code_new_device, r, r->all.new_device.size, NULL, 0);
 				grab_lock(&structure_lock);
 				loadingDevice dev;
 				dev.driver = hash.driver;
@@ -131,7 +119,7 @@ extern "C" void entry() {
 			case code_new_success:
 			case code_new_failure:
 				// Check that the driver is OK
-				if (sender.pid != r->all.myself.pid)
+				if (sender != r->all.myself)
 					break;
 				
 				// Look for the device in the list
@@ -139,22 +127,20 @@ extern "C" void entry() {
 				
 				i = loadingQueue.begin();
 				while(i != loadingQueue.end() &&
-					(*i).driver.pid != r->all.myself.pid)
+					(*i).driver != r->all.myself)
 						i++;
 						
 				if (i != loadingQueue.end()) {
-					thread_num notify = (*i).notifyOnLoad;
-					thread_num result;
+					device_t notify = (*i).notifyOnLoad;
+					device_t result;
 					
 					if (code == code_new_success)
 						result = (*i).driver;
-					else {
-						result.pid = (pid_t)-1;
-						result.tid = (tid_t)-1;
-					}
-					if (notify.pid != (pid_t)-1)
-						send_ipc(notify, code_new_result,
-							&result, sizeof(thread_num), NULL, 0);
+					else
+						result = INVALID_PID;
+					if (notify != INVALID_PID)
+						post_ipc(notify, code_new_result,
+							&result, sizeof(result), NULL, 0);
 							
 					loadingQueue.erase(i);
 				}

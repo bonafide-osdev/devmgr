@@ -11,7 +11,7 @@
 struct hash_entry {
 	const char * name;
 	unsigned device_type;
-	thread_num driver;
+	device_t driver;
 };
 
 bool find_driver(hash_t id, struct hash_entry * entry);

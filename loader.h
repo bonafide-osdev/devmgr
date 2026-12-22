@@ -5,9 +5,10 @@
 #ifndef loader_h
 #define loader_h
 
-#include "types.h"
+#include "devmgr/devmgr.h"
 
-// Load a driver from the name associated with it in the hash table
-thread_num load_driver(const char * name);
+// Find the driver with the name associated with it in the hash table, waiting
+// for it to start. INVALID_PID if it doesn't.
+device_t load_driver(const char * name);
 
 #endif
