@@ -10,6 +10,7 @@ public import bus : bus;
 public import classname : classname;
 public import device : device;
 public import driver : driver, dv;
+public import engine : engine;
 
 enum TYPE { none, bus, type, subtype }
 
@@ -20,6 +21,7 @@ struct devmgr_system_c
 	bus[] buses;
 	driver[] drivers;
 	device[] devices;
+	engine[] engines;
 }
 
 __gshared devmgr_system_c devmgr_system;
@@ -28,6 +30,15 @@ __gshared devmgr_system_c devmgr_system;
 T find(T)(T[] all, uint id)
 {
 	return id >= 1 && id <= all.length ? all[id - 1] : null;
+}
+
+/// The class (or part of one) that has this name, if there is one
+classname namedClass(const char[] name)
+{
+	foreach (c; devmgr_system.classes)
+		if (c.name == name)
+			return c;
+	return null;
 }
 
 /// The class with this name (in parent, if it's part of one). It's added if there

@@ -14,6 +14,16 @@ enum DEVMGR_BUS_GET_INFO = 0xDB61;
 enum DEVMGR_DRIVER_SET_INFO = 0xDD51;
 enum DEVMGR_DRIVER_FIND_DEVICE = 0xDDFD;
 enum DEVMGR_DEVICE_GET_INFO = 0xDD61;
+enum DEVMGR_DRIVER_ADD_DEVICE = 0xDDAD;
+enum DEVMGR_ADD_ENGINE = 0xDAE;
+enum DEVMGR_DRIVER_ENGINE_CONNECT = 0xDDEC;
+enum DEVMGR_ENGINE_FIND_CLASS = 0xDEFC;
+
+// (these are auth's, from auth/auth.h)
+enum AUTH_ADD_SERV = 0xAA5;
+enum AUTH_SERVICE_CAP = 0xA5C;
+
+import os.cap;
 
 extern (C):
 
@@ -109,7 +119,44 @@ struct devmgr_device_get_info
 	devmgr_bus_get_info_part info;
 }
 
+struct devmgr_driver_add_device
+{
+	devmgr_packet header;
+	devmgr_driver_ids id;
+	uint DMid; // DevMgr's id for this device
+	uint Did; // Driver's id for this device
+}
+
+struct devmgr_add_engine
+{
+	devmgr_packet header;
+	uint id;
+}
+
+struct devmgr_find_class
+{
+	devmgr_packet header;
+	uint id; // the engine's
+	uint wait; // answer once there is one
+	char[16] classname;
+}
+
+struct devmgr_driver_engine_connect
+{
+	devmgr_packet header;
+	cap_id cap; // to talk to the engine with
+}
+
+struct auth_service_cap
+{
+	devmgr_packet header; // (auth's is the same)
+	cap_id cap; // to talk to the engine with
+}
+
 // (as C has them)
+static assert(devmgr_driver_add_device.sizeof == 20);
+static assert(devmgr_add_engine.sizeof == 12 && devmgr_find_class.sizeof == 32);
+static assert(devmgr_driver_engine_connect.sizeof == 12 && auth_service_cap.sizeof == 12);
 static assert(devmgr_add_driver.sizeof == 36 && devmgr_add_bus.sizeof == 36);
 static assert(devmgr_bus_add_device.sizeof == 32 && devmgr_bus_get_info.sizeof == 56);
 static assert(devmgr_driver_set_info.sizeof == 64);

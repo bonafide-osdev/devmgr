@@ -137,6 +137,54 @@ void findDevice(ref const devmgr_driver_find_device ddfd, cap_id from)
 		printf("DevMgr: bad driver to find a device for\n");
 }
 
+/// Who can add engines: the first to say it's auth
+__gshared cap_id auth;
+
+/// auth has given a program a cap to talk to us
+void addEngine(ref const auth_service_cap asc, cap_id from)
+{
+	if (auth.id == 0 || from != auth || asc.cap.id == 0)
+	{
+		printf("DevMgr: bad engine\n");
+		return;
+	}
+	const id = cast(uint)devmgr_system.engines.length + 1;
+	printf("DevMgr: we have a new engine, cap = 0x%x, id = %u\n", asc.cap.id, id);
+	devmgr_system.engines ~= new engine(id, new IPC(asc.cap));
+}
+
+/// An engine wants a driver
+void findForEngine(ref const devmgr_find_class defc, cap_id from)
+{
+	engine e = devmgr_system.engines.find(defc.id);
+	if (e is null || e.ipc.cap != from)
+	{
+		printf("DevMgr: bad engine to find a driver for\n");
+		return;
+	}
+	e.want(defc);
+}
+
+/// A driver has a device that isn't on a bus
+void addOwnDevice(ref const devmgr_driver_add_device ddad, cap_id from)
+{
+	driver d = sender(ddad.id.DMD, from);
+	if (d is null)
+	{
+		printf("DevMgr: bad device\n");
+		return;
+	}
+	auto dev = new device(cast(uint)devmgr_system.devices.length + 1, d, ddad.Did, cast(uint)d.devs.length + 1);
+	devmgr_system.devices ~= dev;
+	d.devs ~= dev;
+	printf("DevMgr: '%.*s' has a device of its own (0x%x) given id %u\n", cast(int)d.name.length, d.name.ptr, ddad.Did, dev.id);
+	devmgr_driver_add_device answer = ddad;
+	answer.DMid = dev.id;
+	d.send(answer);
+	foreach (e; devmgr_system.engines)
+		e.offer();
+}
+
 /// A driver wants to know something about one of its devices: its bus knows
 void getInfo(ref const devmgr_device_get_info ddgi, cap_id from)
 {
@@ -181,6 +229,22 @@ void doPacket(cap_id from, void[] message, const cap_id[] caps)
 		case DEVMGR_DEVICE_GET_INFO:
 			if (auto ddgi = packetIn!devmgr_device_get_info(message))
 				return getInfo(*ddgi, from);
+			break;
+		case DEVMGR_DRIVER_ADD_DEVICE:
+			if (auto ddad = packetIn!devmgr_driver_add_device(message))
+				return addOwnDevice(*ddad, from);
+			break;
+		case AUTH_ADD_SERV:
+			if (auth.id == 0)
+				auth = from;
+			return;
+		case AUTH_SERVICE_CAP:
+			if (auto asc = packetIn!auth_service_cap(message))
+				return addEngine(*asc, from);
+			break;
+		case DEVMGR_ENGINE_FIND_CLASS:
+			if (auto defc = packetIn!devmgr_find_class(message))
+				return findForEngine(*defc, from);
 			break;
 		default:
 			printf("DevMgr: Packet is about 0x%x, from 0x%x, first cap = 0x%x\n", type, from.id, caps[0].id);
