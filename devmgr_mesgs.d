@@ -13,6 +13,7 @@ enum DEVMGR_BUS_ADD_DEVICE = 0xDBAD;
 enum DEVMGR_BUS_GET_INFO = 0xDB61;
 enum DEVMGR_DRIVER_SET_INFO = 0xDD51;
 enum DEVMGR_DRIVER_FIND_DEVICE = 0xDDFD;
+enum DEVMGR_DRIVER_FIND_CLASS = 0xDDFC;
 enum DEVMGR_DEVICE_GET_INFO = 0xDD61;
 enum DEVMGR_DRIVER_ADD_DEVICE = 0xDDAD;
 enum DEVMGR_ADD_ENGINE = 0xDAE;
@@ -66,7 +67,7 @@ struct devmgr_bus_add_device
 	uint status;
 }
 
-enum devmgr_info_type : uint { none, io, irq, mem, vendev, cust }
+enum devmgr_info_type : uint { none, io, irq, mem, vendev, cust, sort }
 
 struct devmgr_bus_get_info_part
 {
@@ -107,6 +108,15 @@ struct devmgr_driver_find_device
 	uint vend;
 	uint dev;
 	uint Did; // the driver's id for the device
+}
+
+struct devmgr_driver_find_class
+{
+	devmgr_packet header;
+	devmgr_driver_ids id;
+	char[16] bus; // the bus's name
+	uint sort; // class, subclass and interface
+	uint mask; // which bits of it have to be the same
 }
 
 struct devmgr_device_get_info
@@ -162,6 +172,7 @@ static assert(devmgr_driver_engine_connect.sizeof == 12 && auth_service_cap.size
 static assert(devmgr_add_driver.sizeof == 36 && devmgr_add_bus.sizeof == 36);
 static assert(devmgr_bus_add_device.sizeof == 32 && devmgr_bus_get_info.sizeof == 56);
 static assert(devmgr_driver_set_info.sizeof == 64);
+static assert(devmgr_driver_find_class.sizeof == 36);
 static assert(devmgr_driver_find_device.sizeof == 24 && devmgr_device_get_info.sizeof == 48);
 
 /// A packet of this type, with its header filled in

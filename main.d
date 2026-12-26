@@ -95,7 +95,8 @@ void addDevice(ref const devmgr_bus_add_device dbad, cap_id from)
 	devmgr_bus_add_device answer = dbad;
 	answer.DMid = dev.id;
 	b.driv.send(answer);
-	if (!dev.askInfo(devmgr_info_type.vendev))
+	// (its ids come first, and are enough for a driver that knows them: not all buses have classes)
+	if (!dev.askInfo(devmgr_info_type.vendev) || !dev.askInfo(devmgr_info_type.sort))
 		printf("DevMgr: Couldn't ask what it is\n");
 }
 
@@ -135,6 +136,17 @@ void findDevice(ref const devmgr_driver_find_device ddfd, cap_id from)
 		d.lookFor(dv(ddfd.vend, ddfd.dev));
 	else
 		printf("DevMgr: bad driver to find a device for\n");
+}
+
+/// A driver has said which sort of device it can drive
+void findSort(ref const devmgr_driver_find_class ddfc, cap_id from)
+{
+	driver d = sender(ddfc.id.DMD, from);
+	string bus = nameIn(ddfc.bus);
+	if (d is null || bus is null)
+		printf("DevMgr: bad driver to find a class for\n");
+	else
+		d.lookForSort(dsort(bus, ddfc.sort, ddfc.mask));
 }
 
 /// Who can add engines: the first to say it's auth
@@ -225,6 +237,10 @@ void doPacket(cap_id from, void[] message, const cap_id[] caps)
 		case DEVMGR_DRIVER_FIND_DEVICE:
 			if (auto ddfd = packetIn!devmgr_driver_find_device(message))
 				return findDevice(*ddfd, from);
+			break;
+		case DEVMGR_DRIVER_FIND_CLASS:
+			if (auto ddfc = packetIn!devmgr_driver_find_class(message))
+				return findSort(*ddfc, from);
 			break;
 		case DEVMGR_DEVICE_GET_INFO:
 			if (auto ddgi = packetIn!devmgr_device_get_info(message))

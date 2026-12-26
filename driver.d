@@ -19,6 +19,14 @@ struct dv
 	uint dev;
 }
 
+/// A sort of device that a driver can drive, whoever made it
+struct dsort
+{
+	string bus; // the name of the sort of bus that it's on
+	uint value; // class, subclass and interface
+	uint mask; // which bits of that matter
+}
+
 /// A driver, which loader told us about
 class driver
 {
@@ -29,6 +37,7 @@ class driver
 	classname devclass; // which class of devices (or part of one: subtype)
 	device[] devs; // its devices (its id for each is a place in this, from 1)
 	dv[] wanted; // what it can drive
+	dsort[] sorts; // and whatever's one of these
 	bool engcon; // does an engine have it ?
 
 	this(uint id, IPC ipc, string name)
@@ -62,6 +71,35 @@ class driver
 		foreach (d; devmgr_system.devices)
 			if (likes(d))
 				connectTo(d);
+	}
+
+	/// It can drive all of this sort: give it those that nothing else has
+	void lookForSort(dsort s)
+	{
+		printf("DevMgr: '%.*s' is looking for class %06x on '%.*s'\n", cast(int)name.length, name.ptr, s.value, cast(int)s.bus.length, s.bus.ptr);
+		sorts ~= s;
+		foreach (d; devmgr_system.devices)
+			if (likesSort(d) > 0)
+				connectTo(d);
+	}
+
+	/// How many bits of this device's class does it care about ? 0: it isn't for this sort
+	int likesSort(const device d) const
+	{
+		int most;
+		if (d.Bus is null || !d.sorted)
+			return 0;
+		foreach (s; sorts)
+		{
+			if (s.bus != d.Bus.name || ((d.sort ^ s.value) & s.mask) != 0)
+				continue;
+			int bits;
+			for (uint m = s.mask; m != 0; m &= m - 1)
+				bits++;
+			if (bits > most)
+				most = bits;
+		}
+		return most;
 	}
 
 	/// Can it drive this ?

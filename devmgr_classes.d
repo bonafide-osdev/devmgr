@@ -9,7 +9,7 @@ module devmgr_classes;
 public import bus : bus;
 public import classname : classname;
 public import device : device;
-public import driver : driver, dv;
+public import driver : driver, dsort, dv;
 public import engine : engine;
 
 enum TYPE { none, bus, type, subtype }

@@ -23,6 +23,8 @@ class device
 	uint drivid; // the driver's id for it (its place in the driver's devs, from 1)
 	uint venid; // Vendors id (0: its bus hasn't said yet)
 	uint devid; // Device id
+	uint sort; // its class, subclass and interface, as its bus has them
+	bool sorted; // (has the bus said ?)
 	bool active; // is this device active ? (ie not powered down, suspended, etc)
 	bool exists = true; // is this device here ? (ie not disconnected)
 	bool connected; // is there something using device already ?
@@ -79,6 +81,17 @@ class device
 					if (d.likes(this) && d.connectTo(this))
 						break;
 				break;
+			case devmgr_info_type.sort:
+				if (sorted)
+				{
+					if (driv !is null) // (it's the driver that asked, this time)
+						driv.sendInfo(this, dbgi.dit, dbgi.info);
+					break;
+				}
+				sort = cast(uint)dbgi.info.start;
+				sorted = true;
+				giveBySort();
+				break;
 			case devmgr_info_type.io:
 			case devmgr_info_type.irq:
 			case devmgr_info_type.mem:
@@ -90,6 +103,29 @@ class device
 				printf("DevMgr: Didnt ask for %u\n", dbgi.dit);
 				break;
 		}
+	}
+
+	/// If no driver knows its ids, is there one for this sort of device ? The one that's the most
+	/// particular about it is the best.
+	/// TODO: one that knows its ids could still be starting. It won't get it then, as nothing's taken from
+	/// a driver that has it (and the same goes for one that's restarted)
+	private void giveBySort()
+	{
+		if (connected || locked)
+			return;
+		driver best;
+		int most;
+		foreach (d; devmgr_system.drivers)
+		{
+			const bits = d.likesSort(this);
+			if (bits > most)
+			{
+				best = d;
+				most = bits;
+			}
+		}
+		if (best !is null)
+			best.connectTo(this);
 	}
 
 	/// Give it to a driver, if nothing has it
