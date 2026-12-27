@@ -11,6 +11,7 @@ import core.stdc.stdio : printf;
 import devmgr_classes;
 import devmgr_mesgs;
 import driver : driver;
+import os.cap;
 
 class device
 {
@@ -30,6 +31,9 @@ class device
 	bool connected; // is there something using device already ?
 	driver keeper; // its driver has ended, and this is for when it's back. (Nothing else can have it)
 	bool stopping; // its bus is stopping it, before that
+	bool found = true; // (false: its bus's driver has been started again, and hasn't found it yet)
+	bool needsBus; // its driver talks to its bus's
+	private bool connecting; // its driver wants to talk to its bus's, when that's back
 	private devmgr_bus_get_info[] asked; // what its bus hasn't answered yet
 
 	this(uint id, bus Bus, uint busid, bool active)
@@ -80,6 +84,9 @@ class device
 	/// Its bus's driver has been started again, and has found it: the last one can't answer
 	void askAgain()
 	{
+		found = true;
+		if (connecting)
+			connectToBus();
 		foreach (ref dbgi; asked)
 			Bus.driv.send(dbgi);
 	}
@@ -94,6 +101,47 @@ class device
 				return true;
 			}
 		return false;
+	}
+
+	/// Its driver wants to talk to its bus's driver: give each a cap for the other
+	void connectToBus()
+	{
+		needsBus = true;
+		connecting = Bus !is null && (!Bus.here || !found);
+		if (connecting || Bus is null || driv is null)
+			return; // (see askAgain)
+		cap_id[2] caps; // (our driver's, and the bus's)
+		if (Bus.driv.ipc is null || !create_cap(Bus.driv.ipc.cap, caps.ptr))
+		{
+			connecting = true; // (it's ended, and we'll hear about that soon)
+			return;
+		}
+		auto dbc = packet!devmgr_bus_connect(DEVMGR_BUS_CONNECT);
+		dbc.id = busIds;
+		dbc.Did = busid;
+		dbc.cap = caps[1];
+		Bus.driv.send(dbc); // (before its driver can say anything)
+		auto ddc = packet!devmgr_device_connect(DEVMGR_DEVICE_CONNECT);
+		ddc.id.DMD = driv.id;
+		ddc.Did = drivid;
+		driv.send(ddc, caps[0 .. 1]);
+	}
+
+	/// It's been unplugged
+	void remove()
+	{
+		printf("DevMgr: device %u is gone\n", id);
+		exists = false;
+		connected = connecting = stopping = sorted = false;
+		venid = 0; // (so that nothing wants it)
+		asked = null;
+		if (driv !is null)
+			driv.deviceGone(this);
+		driv = null;
+		driver waiting = keeper;
+		keeper = null;
+		if (waiting !is null) // (it's not needed for that to start again)
+			waiting.deviceStopped();
 	}
 
 	/// Its driver has ended. It could still be using that driver's memory, so its bus has to stop it
@@ -123,7 +171,7 @@ class device
 	void release()
 	{
 		keeper = null;
-		if (Bus is null || connected || venid == 0)
+		if (Bus is null || !exists || connected || venid == 0)
 			return;
 		foreach (d; devmgr_system.drivers)
 			if (d.likes(this) && d.connectTo(this))
@@ -202,7 +250,7 @@ class device
 	/// Give it to a driver, if nothing has it
 	bool connectTo(driver d, uint Did)
 	{
-		if (connected || stopping || (keeper !is null && keeper !is d))
+		if (!exists || connected || stopping || (keeper !is null && keeper !is d))
 			return false;
 		connected = true;
 		keeper = null;

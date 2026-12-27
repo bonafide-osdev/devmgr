@@ -102,7 +102,7 @@ void addDevice(ref const devmgr_bus_add_device dbad, cap_id from)
 		return;
 	}
 	foreach (other; devmgr_system.devices)
-		if (other.Bus is b && other.busid == dbad.Did)
+		if (other.Bus is b && other.busid == dbad.Did && other.exists)
 		{
 			// (it was restarted: the device's own driver doesn't need to know)
 			devmgr_bus_add_device again = dbad;
@@ -122,11 +122,36 @@ void addDevice(ref const devmgr_bus_add_device dbad, cap_id from)
 		printf("DevMgr: Couldn't ask what it is\n");
 }
 
+/// A bus doesn't have a device any more
+void removeDevice(ref const devmgr_bus_remove_device dbrd, cap_id from)
+{
+	bus b = busOf(dbrd.id, from);
+	if (b is null)
+	{
+		printf("DevMgr: bad device to remove\n");
+		return;
+	}
+	foreach (d; devmgr_system.devices)
+		if (d.Bus is b && d.exists && (dbrd.Did == DEVMGR_REST ? !d.found : d.busid == dbrd.Did))
+			d.remove();
+}
+
+/// A driver wants to talk to the driver of the bus that a device is on
+void connectDevice(ref const devmgr_device_connect ddc, cap_id from)
+{
+	driver d = sender(ddc.id.DMD, from);
+	device dev = d is null ? null : d.devs.find(ddc.Did);
+	if (dev !is null) // (or it's been told already that it's gone)
+		dev.connectToBus();
+}
+
 /// A bus has said something about a device
 void gotInfo(ref const devmgr_bus_get_info dbgi, cap_id from)
 {
 	bus b = busOf(dbgi.id, from);
 	device dev = devmgr_system.devices.find(dbgi.DMid);
+	if (dev !is null && !dev.exists)
+		return;
 	if (b is null || dev is null || dev.Bus !is b || dev.busid != dbgi.Did)
 	{
 		printf("DevMgr: bad info\n");
@@ -327,6 +352,14 @@ void doPacket(cap_id from, void[] message, const cap_id[] caps)
 		case DEVMGR_BUS_GET_INFO:
 			if (auto dbgi = packetIn!devmgr_bus_get_info(message))
 				return gotInfo(*dbgi, from);
+			break;
+		case DEVMGR_BUS_REMOVE_DEVICE:
+			if (auto dbrd = packetIn!devmgr_bus_remove_device(message))
+				return removeDevice(*dbrd, from);
+			break;
+		case DEVMGR_DEVICE_CONNECT:
+			if (auto ddc = packetIn!devmgr_device_connect(message))
+				return connectDevice(*ddc, from);
 			break;
 		case DEVMGR_DRIVER_SET_INFO:
 			if (auto ddsi = packetIn!devmgr_driver_set_info(message))

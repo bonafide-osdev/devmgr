@@ -23,6 +23,10 @@ enum DEVMGR_DRIVER_OVER = 0xDD0E;
 enum DEVMGR_DRIVER_LOST = 0xDD15;
 enum DEVMGR_DRIVER_ABOUT = 0xDDAB;
 enum DEVMGR_DRIVER_RESTART = 0xDD5A;
+enum DEVMGR_BUS_REMOVE_DEVICE = 0xDB6D;
+enum DEVMGR_BUS_CONNECT = 0xDBC0;
+enum DEVMGR_DEVICE_CONNECT = 0xDDC0;
+enum DEVMGR_DEVICE_GONE = 0xDD60;
 
 // (these are auth's, from auth/auth.h)
 enum AUTH_ADD_SERV = 0xAA5;
@@ -70,6 +74,23 @@ struct devmgr_bus_add_device
 	uint DMid; // DevMgr's id for this device
 	uint Did; // Driver's id for this device
 	uint status;
+}
+
+enum DEVMGR_REST = 0xFFFFFFFF;
+
+struct devmgr_bus_remove_device
+{
+	devmgr_packet header;
+	devmgr_bus_ids id;
+	uint Did; // the driver's id for the device, or DEVMGR_REST
+}
+
+struct devmgr_bus_connect
+{
+	devmgr_packet header;
+	devmgr_bus_ids id;
+	uint Did;
+	cap_id cap; // to talk to the device's driver with
 }
 
 enum devmgr_info_type : uint { none, io, irq, mem, vendev, cust, sort, off }
@@ -132,6 +153,14 @@ struct devmgr_device_get_info
 	devmgr_info_type dit;
 	uint pad;
 	devmgr_bus_get_info_part info;
+}
+
+/// (DEVMGR_DEVICE_GONE is one of these too)
+struct devmgr_device_connect
+{
+	devmgr_packet header;
+	devmgr_driver_ids id;
+	uint Did; // the driver's id for the device
 }
 
 struct devmgr_driver_add_device
@@ -217,6 +246,8 @@ static assert(devmgr_add_driver.sizeof == 36 && devmgr_add_bus.sizeof == 36);
 static assert(devmgr_bus_add_device.sizeof == 32 && devmgr_bus_get_info.sizeof == 56);
 static assert(devmgr_driver_set_info.sizeof == 64);
 static assert(devmgr_driver_find_class.sizeof == 36);
+static assert(devmgr_bus_remove_device.sizeof == 24 && devmgr_bus_connect.sizeof == 28);
+static assert(devmgr_device_connect.sizeof == 16);
 static assert(devmgr_driver_lost.sizeof == 12 && devmgr_driver_over.sizeof == 36);
 static assert(devmgr_driver_about.sizeof == 80 && devmgr_driver_restart.sizeof == 36);
 static assert(devmgr_driver_find_device.sizeof == 24 && devmgr_device_get_info.sizeof == 48);

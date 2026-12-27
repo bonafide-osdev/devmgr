@@ -46,7 +46,8 @@ class driver
 	private engine user; // who has it
 	TYPE type; // what it's a driver for
 	classname devclass; // which class of devices (or part of one: subtype)
-	device[] devs; // its devices (its id for each is a place in this, from 1)
+	device[] devs; // its devices (its id for each is a place in this, from 1. null: it's been unplugged)
+	private bool hadDevice; // has it ever had one ?
 	dv[] wanted; // what it can drive
 	dsort[] sorts; // and whatever's one of these
 	bool engcon; // does an engine have it ?
@@ -73,6 +74,8 @@ class driver
 		cap_destroy(ipc.cap);
 		ipc = null;
 		state = devmgr_driver_state.starting;
+		foreach (d; devs)
+			hadDevice = hadDevice || d is null; // (another could be plugged in)
 		devs = null;
 		wanted = null;
 		sorts = null;
@@ -81,15 +84,19 @@ class driver
 			if (b.driv is this)
 				b.here = false;
 		foreach (d; devmgr_system.devices)
+		{
+			if (d.Bus !is null && d.Bus.driv is this)
+				d.found = false;
 			if (d.driv is this)
 				d.driverGone();
+		}
 		deviceStopped();
 	}
 
 	/// The bus has stopped one of its devices. Once that's all of them, it can start again
 	void deviceStopped()
 	{
-		bool useful; // (if it isn't, it didn't find anything to do)
+		bool useful = hadDevice; // (if it isn't, it didn't find anything to do)
 		foreach (d; devmgr_system.devices)
 			if (d.keeper is this)
 			{
@@ -146,8 +153,32 @@ class driver
 			user.lost(this);
 		user = null;
 		foreach (d; devmgr_system.devices)
+		{
+			if (d.exists && d.needsBus && d.Bus !is null && d.Bus.driv is this)
+				d.remove(); // (its driver can't do anything without this)
 			if (d.keeper is this)
 				d.release();
+		}
+	}
+
+	/// One of its devices has been unplugged
+	void deviceGone(const device d)
+	{
+		auto ddg = packet!devmgr_device_connect(DEVMGR_DEVICE_GONE);
+		ddg.id.DMD = id;
+		ddg.Did = d.drivid;
+		if (d.drivid > 0 && d.drivid <= devs.length)
+			devs[d.drivid - 1] = null;
+		send(ddg);
+	}
+
+	private uint deviceCount() const
+	{
+		uint count;
+		foreach (d; devs)
+			if (d !is null)
+				count++;
+		return count;
 	}
 
 	/// Someone wants it restarted
@@ -187,7 +218,7 @@ class driver
 	void describe(ref devmgr_driver_about about) const
 	{
 		about.state = state;
-		about.devices = cast(uint)devs.length;
+		about.devices = deviceCount();
 		about.restarts = restarts;
 		setName(about.file, file);
 		setName(about.name, name);
@@ -313,10 +344,10 @@ class driver
 		return true;
 	}
 
-	/// Send it a packet
-	void send(T)(ref T p)
+	/// Send it a packet, and caps
+	void send(T)(ref T p, const cap_id[] caps = null)
 	{
-		if (ipc is null || !ipc.send((&p)[0 .. 1]))
+		if (ipc is null || !ipc.send((&p)[0 .. 1], caps))
 			printf("DevMgr: Couldn't talk to %.*s\n", cast(int)name.length, name.ptr);
 	}
 }
