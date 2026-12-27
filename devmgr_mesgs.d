@@ -19,10 +19,15 @@ enum DEVMGR_DRIVER_ADD_DEVICE = 0xDDAD;
 enum DEVMGR_ADD_ENGINE = 0xDAE;
 enum DEVMGR_DRIVER_ENGINE_CONNECT = 0xDDEC;
 enum DEVMGR_ENGINE_FIND_CLASS = 0xDEFC;
+enum DEVMGR_DRIVER_OVER = 0xDD0E;
+enum DEVMGR_DRIVER_LOST = 0xDD15;
+enum DEVMGR_DRIVER_ABOUT = 0xDDAB;
+enum DEVMGR_DRIVER_RESTART = 0xDD5A;
 
 // (these are auth's, from auth/auth.h)
 enum AUTH_ADD_SERV = 0xAA5;
 enum AUTH_SERVICE_CAP = 0xA5C;
+enum AUTH_RIGHT_DRIVERS = 2;
 
 import os.cap;
 
@@ -67,7 +72,7 @@ struct devmgr_bus_add_device
 	uint status;
 }
 
-enum devmgr_info_type : uint { none, io, irq, mem, vendev, cust, sort }
+enum devmgr_info_type : uint { none, io, irq, mem, vendev, cust, sort, off }
 
 struct devmgr_bus_get_info_part
 {
@@ -149,6 +154,45 @@ struct devmgr_find_class
 	uint id; // the engine's
 	uint wait; // answer once there is one
 	char[16] classname;
+	uint driver; // (the answer) our id for it
+}
+
+struct devmgr_driver_lost
+{
+	devmgr_packet header;
+	uint driver;
+}
+
+enum devmgr_over : uint { none, end, forget, again }
+
+struct devmgr_driver_over
+{
+	devmgr_packet header;
+	devmgr_over what;
+	char[24] name;
+}
+
+enum devmgr_driver_state : uint { none, running, starting, ended, failed }
+
+struct devmgr_driver_about
+{
+	devmgr_packet header;
+	uint id;
+	devmgr_driver_state state;
+	uint devices;
+	uint restarts;
+	char[24] file;
+	char[16] name;
+	char[16] classname;
+}
+
+enum devmgr_restart_status : uint { none, ok, no_driver, not_allowed }
+
+struct devmgr_driver_restart
+{
+	devmgr_packet header;
+	devmgr_restart_status status;
+	char[24] name;
 }
 
 struct devmgr_driver_engine_connect
@@ -167,21 +211,31 @@ struct auth_service_cap
 
 // (as C has them)
 static assert(devmgr_driver_add_device.sizeof == 20);
-static assert(devmgr_add_engine.sizeof == 12 && devmgr_find_class.sizeof == 32);
+static assert(devmgr_add_engine.sizeof == 12 && devmgr_find_class.sizeof == 36);
 static assert(devmgr_driver_engine_connect.sizeof == 12 && auth_service_cap.sizeof == 20);
 static assert(devmgr_add_driver.sizeof == 36 && devmgr_add_bus.sizeof == 36);
 static assert(devmgr_bus_add_device.sizeof == 32 && devmgr_bus_get_info.sizeof == 56);
 static assert(devmgr_driver_set_info.sizeof == 64);
 static assert(devmgr_driver_find_class.sizeof == 36);
+static assert(devmgr_driver_lost.sizeof == 12 && devmgr_driver_over.sizeof == 36);
+static assert(devmgr_driver_about.sizeof == 80 && devmgr_driver_restart.sizeof == 36);
 static assert(devmgr_driver_find_device.sizeof == 24 && devmgr_device_get_info.sizeof == 48);
 
 /// A packet of this type, with its header filled in
 T packet(T)(uint type)
 {
-	T p;
+	T p = void;
+	(cast(ubyte*)&p)[0 .. T.sizeof] = 0;
 	p.header.type = type;
 	p.header.data_length = T.sizeof - devmgr_packet.sizeof;
 	return p;
+}
+
+/// Put a name in a packet (which is all 0s). What doesn't fit is left out
+void setName(char[] field, const char[] name)
+{
+	const length = name.length < field.length ? name.length : field.length - 1;
+	field[0 .. length] = name[0 .. length];
 }
 
 /// The packet in a message, or null if it isn't one of these

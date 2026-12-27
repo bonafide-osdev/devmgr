@@ -9,6 +9,7 @@ import classname : classname;
 import core.stdc.stdio : printf;
 import devmgr_classes;
 import devmgr_mesgs;
+import core.sys.bfos.os : get_time;
 import os.cap;
 import os.ipc;
 
@@ -27,12 +28,22 @@ struct dsort
 	uint mask; // which bits of that matter
 }
 
-/// A driver, which loader told us about
+// One that's restarted more than this often in this long (in 100ths of a second) isn't going to work
+private enum MAX_RESTARTS = 5;
+private enum RESTARTS_IN = 6000;
+
+/// A driver, which loader told us about. If it ends, loader can start it again, and it's still this one
 class driver
 {
 	const uint id; // id assigned by DevMgr
-	IPC ipc; // how to contact
-	string name; // (for keeping devices during restart)
+	const string file; // what loader calls it
+	IPC ipc; // how to contact (null: it has ended)
+	string name; // what it calls itself
+	devmgr_driver_state state = devmgr_driver_state.running;
+	uint restarts; // how many times it has been started again
+	private ulong[] recent; // when, lately
+	private bool wished; // someone asked for it, so that doesn't count
+	private engine user; // who has it
 	TYPE type; // what it's a driver for
 	classname devclass; // which class of devices (or part of one: subtype)
 	device[] devs; // its devices (its id for each is a place in this, from 1)
@@ -44,7 +55,144 @@ class driver
 	{
 		this.id = id;
 		this.ipc = ipc;
-		this.name = name;
+		this.file = this.name = name;
+	}
+
+	/// loader has started it again
+	void isBack(IPC ipc)
+	{
+		this.ipc = ipc;
+		state = devmgr_driver_state.running;
+		restarts++;
+	}
+
+	/// It has ended. Keep its devices for it, if it had any
+	void ended()
+	{
+		printf("DevMgr: '%.*s' has ended\n", cast(int)name.length, name.ptr);
+		cap_destroy(ipc.cap);
+		ipc = null;
+		state = devmgr_driver_state.starting;
+		devs = null;
+		wanted = null;
+		sorts = null;
+		engcon = false;
+		foreach (b; devmgr_system.buses)
+			if (b.driv is this)
+				b.here = false;
+		foreach (d; devmgr_system.devices)
+			if (d.driv is this)
+				d.driverGone();
+		deviceStopped();
+	}
+
+	/// The bus has stopped one of its devices. Once that's all of them, it can start again
+	void deviceStopped()
+	{
+		bool useful; // (if it isn't, it didn't find anything to do)
+		foreach (d; devmgr_system.devices)
+			if (d.keeper is this)
+			{
+				if (d.stopping)
+					return;
+				useful = true;
+			}
+		foreach (b; devmgr_system.buses)
+			useful = useful || b.driv is this;
+		if (state != devmgr_driver_state.starting)
+			return;
+		if (!useful && !wished)
+			stop(devmgr_driver_state.ended);
+		else if (!wished && tooOften())
+			failed();
+		else
+			start();
+	}
+
+	private bool tooOften()
+	{
+		ulong now;
+		get_time(&now);
+		ulong[] still;
+		foreach (time; recent)
+			if (now - time < RESTARTS_IN)
+				still ~= time;
+		recent = still ~ now;
+		return recent.length > MAX_RESTARTS;
+	}
+
+	private void start()
+	{
+		printf("DevMgr: starting '%.*s' again\n", cast(int)name.length, name.ptr);
+		wished = false;
+		state = devmgr_driver_state.starting;
+		if (!tellLoader(devmgr_over.again))
+			failed();
+	}
+
+	/// It won't be back, unless someone asks
+	void failed()
+	{
+		printf("DevMgr: '%.*s' won't work, so it isn't started again\n", cast(int)name.length, name.ptr);
+		stop(devmgr_driver_state.failed);
+	}
+
+	private void stop(devmgr_driver_state how)
+	{
+		state = how;
+		wished = false;
+		tellLoader(devmgr_over.forget);
+		if (user !is null)
+			user.lost(this);
+		user = null;
+		foreach (d; devmgr_system.devices)
+			if (d.keeper is this)
+				d.release();
+	}
+
+	/// Someone wants it restarted
+	void restart()
+	{
+		if (state == devmgr_driver_state.starting)
+			return; // (it's happening already)
+		recent = null;
+		wished = true;
+		if (state == devmgr_driver_state.running)
+			tellLoader(devmgr_over.end); // (and we're told when it has)
+		else
+			start();
+	}
+
+	private bool tellLoader(devmgr_over what)
+	{
+		auto ddo = packet!devmgr_driver_over(DEVMGR_DRIVER_OVER);
+		ddo.what = what;
+		setName(ddo.name, file);
+		return loader !is null && loader.send((&ddo)[0 .. 1]);
+	}
+
+	/// The engine that has it has gone
+	void userGone(const engine e)
+	{
+		if (user is e)
+			user = null;
+	}
+
+	/// Is this what someone calls it ? ("e1000", for either)
+	bool isCalled(string what) const
+	{
+		return what == file || what ~ ".bin" == file || what == name;
+	}
+
+	void describe(ref devmgr_driver_about about) const
+	{
+		about.state = state;
+		about.devices = cast(uint)devs.length;
+		about.restarts = restarts;
+		setName(about.file, file);
+		setName(about.name, name);
+		if (devclass !is null)
+			setName(about.classname, devclass.name);
 	}
 
 	/// The driver has said what it is. (subclass is null if it's for all of the class)
@@ -146,7 +294,7 @@ class driver
 	/// it wouldn't notice that an engine has it)
 	bool engineConnect(engine e, ref devmgr_find_class answer)
 	{
-		if (engcon || devs.length == 0)
+		if (engcon || ipc is null || devs.length == 0)
 			return false;
 		cap_id[2] caps; // (the engine's, and the driver's)
 		if (!create_cap(ipc.cap, caps.ptr))
@@ -159,6 +307,8 @@ class driver
 		auto ddec = packet!devmgr_driver_engine_connect(DEVMGR_DRIVER_ENGINE_CONNECT);
 		ddec.cap = caps[1];
 		send(ddec);
+		answer.driver = id;
+		user = e;
 		e.send(answer, caps[0 .. 1]);
 		return true;
 	}
@@ -166,7 +316,7 @@ class driver
 	/// Send it a packet
 	void send(T)(ref T p)
 	{
-		if (!ipc.send((&p)[0 .. 1]))
+		if (ipc is null || !ipc.send((&p)[0 .. 1]))
 			printf("DevMgr: Couldn't talk to %.*s\n", cast(int)name.length, name.ptr);
 	}
 }

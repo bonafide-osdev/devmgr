@@ -28,7 +28,9 @@ class device
 	bool active; // is this device active ? (ie not powered down, suspended, etc)
 	bool exists = true; // is this device here ? (ie not disconnected)
 	bool connected; // is there something using device already ?
-	bool locked; // is this device locked (either due to driver reset, or connection lock)
+	driver keeper; // its driver has ended, and this is for when it's back. (Nothing else can have it)
+	bool stopping; // its bus is stopping it, before that
+	private devmgr_bus_get_info[] asked; // what its bus hasn't answered yet
 
 	this(uint id, bus Bus, uint busid, bool active)
 	{
@@ -39,13 +41,19 @@ class device
 	}
 
 	/// One that isn't on a bus, which its driver told us about
-	this(uint id, driver d, uint Did, uint drivid)
+	this(uint id, driver d, uint Did)
 	{
 		this(id, null, Did, true);
+		sub = d.devclass;
+	}
+
+	/// And it's there now
+	void driverHas(driver d, uint drivid)
+	{
 		driv = d;
 		this.drivid = drivid;
-		sub = d.devclass;
-		connected = true;
+		keeper = null;
+		exists = connected = true;
 	}
 
 	/// How packets say which bus it's on
@@ -65,14 +73,77 @@ class device
 		dbgi.Did = busid;
 		dbgi.dit = what;
 		dbgi.info.extra = extra;
-		return Bus.driv.ipc.send((&dbgi)[0 .. 1]);
+		asked ~= dbgi;
+		return !Bus.here || Bus.driv.ipc.send((&dbgi)[0 .. 1]); // (see askAgain)
+	}
+
+	/// Its bus's driver has been started again, and has found it: the last one can't answer
+	void askAgain()
+	{
+		foreach (ref dbgi; asked)
+			Bus.driv.send(dbgi);
+	}
+
+	/// Was this asked ? (It isn't waiting for it after this)
+	private bool answered(ref const devmgr_bus_get_info dbgi)
+	{
+		foreach (i, ref a; asked)
+			if (a.dit == dbgi.dit && (a.dit != devmgr_info_type.cust || a.info.extra == dbgi.info.extra))
+			{
+				asked = asked[0 .. i] ~ asked[i + 1 .. $];
+				return true;
+			}
+		return false;
+	}
+
+	/// Its driver has ended. It could still be using that driver's memory, so its bus has to stop it
+	/// before anything else gets that
+	void driverGone()
+	{
+		keeper = driv;
+		connected = false;
+		if (Bus is null) // (only its driver knew about it)
+		{
+			exists = false;
+			return;
+		}
+		driv = null;
+		// What that asked doesn't matter now. (The bus could have answered already. It does things in order, so
+		// that comes before this)
+		devmgr_bus_get_info[] ours;
+		foreach (ref a; asked)
+			if (a.dit == devmgr_info_type.vendev || (a.dit == devmgr_info_type.sort && !sorted))
+				ours ~= a;
+		asked = ours;
+		stopping = true;
+		askInfo(devmgr_info_type.off);
+	}
+
+	/// Its driver won't be back: is it for any other ?
+	void release()
+	{
+		keeper = null;
+		if (Bus is null || connected || venid == 0)
+			return;
+		foreach (d; devmgr_system.drivers)
+			if (d.likes(this) && d.connectTo(this))
+				return;
+		if (sorted)
+			giveBySort();
 	}
 
 	/// The answer
 	void setInfo(ref const devmgr_bus_get_info dbgi)
 	{
+		if (!answered(dbgi))
+			return;
 		switch (dbgi.dit)
 		{
+			case devmgr_info_type.off:
+				stopping = false;
+				if (keeper !is null)
+					keeper.deviceStopped();
+				break;
 			case devmgr_info_type.vendev:
 				venid = cast(uint)dbgi.info.start;
 				devid = cast(uint)dbgi.info.length;
@@ -108,10 +179,10 @@ class device
 	/// If no driver knows its ids, is there one for this sort of device ? The one that's the most
 	/// particular about it is the best.
 	/// TODO: one that knows its ids could still be starting. It won't get it then, as nothing's taken from
-	/// a driver that has it (and the same goes for one that's restarted)
+	/// a driver that has it
 	private void giveBySort()
 	{
-		if (connected || locked)
+		if (connected || keeper !is null)
 			return;
 		driver best;
 		int most;
@@ -131,9 +202,10 @@ class device
 	/// Give it to a driver, if nothing has it
 	bool connectTo(driver d, uint Did)
 	{
-		if (connected || locked)
+		if (connected || stopping || (keeper !is null && keeper !is d))
 			return false;
 		connected = true;
+		keeper = null;
 		driv = d;
 		drivid = Did;
 		return true;

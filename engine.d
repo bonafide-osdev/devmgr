@@ -6,25 +6,47 @@
 module engine;
 
 import core.stdc.stdio : printf;
-import devmgr_classes : namedClass;
+import devmgr_classes : devmgr_system, namedClass;
 import devmgr_mesgs;
+import driver : driver;
+import os.cap : cap_destroy;
 import os.ipc;
 
 /// A program that uses drivers (console, ...). auth gave it a cap to talk to us
 class engine
 {
 	const uint id; // id assigned by DevMgr
-	IPC ipc; // how to contact
+	IPC ipc; // how to contact (null: it has gone)
+	const uint rights; // what its user's allowed to do (AUTH_RIGHT_*)
 	private devmgr_find_class[] wanted; // what it's waiting for a driver for
 
-	this(uint id, IPC ipc)
+	this(uint id, IPC ipc, uint rights)
 	{
 		this.id = id;
 		this.ipc = ipc;
+		this.rights = rights;
 		// Tell it who it is
 		auto dae = packet!devmgr_add_engine(DEVMGR_ADD_ENGINE);
 		dae.id = id;
 		send(dae);
+	}
+
+	/// It has ended
+	void gone()
+	{
+		cap_destroy(ipc.cap);
+		ipc = null;
+		wanted = null;
+		foreach (d; devmgr_system.drivers)
+			d.userGone(this);
+	}
+
+	/// A driver that it had won't be back
+	void lost(const driver d)
+	{
+		auto ddl = packet!devmgr_driver_lost(DEVMGR_DRIVER_LOST);
+		ddl.driver = d.id;
+		send(ddl);
 	}
 
 	/// It wants a driver: give it one, or remember that (if it says to wait)
@@ -60,7 +82,7 @@ class engine
 	/// Send it a packet, and caps
 	void send(T)(ref T p, const cap_id[] caps = null)
 	{
-		if (!ipc.send((&p)[0 .. 1], caps))
+		if (ipc is null || !ipc.send((&p)[0 .. 1], caps))
 			printf("DevMgr: Couldn't talk to engine %u\n", id);
 	}
 }

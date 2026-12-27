@@ -21,16 +21,27 @@ import devmgr_mesgs;
 import os.ipc;
 
 /// loader has told us about a driver, with a cap for it
-void addDriver(ref const devmgr_add_driver dad, cap_id cap)
+void addDriver(ref const devmgr_add_driver dad, cap_id from, cap_id cap)
 {
 	string name = nameIn(dad.name);
-	if (cap.id == 0 || name is null)
+	if (loader is null)
+		loader = new IPC(from); // (it does that before anything else is started)
+	if (loader.cap != from || cap.id == 0 || name is null)
 	{
 		printf("DevMgr: bad driver\n");
 		return;
 	}
-	auto d = new driver(cast(uint)devmgr_system.drivers.length + 1, new IPC(cap), name);
-	devmgr_system.drivers ~= d;
+	driver d;
+	foreach (other; devmgr_system.drivers)
+		if (other.file == name && other.state == devmgr_driver_state.starting)
+			d = other;
+	if (d is null)
+	{
+		d = new driver(cast(uint)devmgr_system.drivers.length + 1, new IPC(cap), name);
+		devmgr_system.drivers ~= d;
+	}
+	else
+		d.isBack(new IPC(cap));
 	printf("DevMgr: We got a packet about %s, cap = 0x%x, id = %u\n", dad.name.ptr, cap.id, d.id);
 	// Tell it who it is, and who we are
 	auto answer = packet!devmgr_add_driver(DEVMGR_ADD_DRIVER);
@@ -43,7 +54,7 @@ void addDriver(ref const devmgr_add_driver dad, cap_id cap)
 driver sender(uint id, cap_id from)
 {
 	driver d = devmgr_system.drivers.find(id);
-	return d !is null && d.ipc.cap == from ? d : null;
+	return d !is null && d.ipc !is null && d.ipc.cap == from ? d : null;
 }
 
 /// A driver has a bus
@@ -56,8 +67,16 @@ void addBus(ref const devmgr_add_bus dab, cap_id from)
 		printf("DevMgr: bad bus\n");
 		return;
 	}
-	auto b = new bus(cast(uint)devmgr_system.buses.length + 1, dab.id.D, name, d);
-	devmgr_system.buses ~= b;
+	bus b;
+	foreach (other; devmgr_system.buses)
+		if (other.driv is d && other.Did == dab.id.D && other.name == name && !other.here)
+			b = other; // (it had this before it was restarted)
+	if (b is null)
+	{
+		b = new bus(cast(uint)devmgr_system.buses.length + 1, dab.id.D, name, d);
+		devmgr_system.buses ~= b;
+	}
+	b.here = true;
 	d.type = TYPE.bus;
 	printf("DevMgr: we have a new bus driver for '%s', cap = 0x%x, ids = %u and %u\n", dab.name.ptr, from.id, b.id, d.id);
 	devmgr_add_bus answer = dab;
@@ -85,8 +104,11 @@ void addDevice(ref const devmgr_bus_add_device dbad, cap_id from)
 	foreach (other; devmgr_system.devices)
 		if (other.Bus is b && other.busid == dbad.Did)
 		{
-			// (the driver for it would need to know about this)
-			printf("DevMgr: warning ignoring bus add device for existing device !!!!\n");
+			// (it was restarted: the device's own driver doesn't need to know)
+			devmgr_bus_add_device again = dbad;
+			again.DMid = other.id;
+			b.driv.send(again);
+			other.askAgain();
 			return;
 		}
 	auto dev = new device(cast(uint)devmgr_system.devices.length + 1, b, dbad.Did, (dbad.status & DEVICE_ACTIVE) != 0);
@@ -160,16 +182,21 @@ void addEngine(ref const auth_service_cap asc, cap_id from)
 		printf("DevMgr: bad engine\n");
 		return;
 	}
-	const id = cast(uint)devmgr_system.engines.length + 1;
+	size_t place;
+	while (place < devmgr_system.engines.length && devmgr_system.engines[place].ipc !is null)
+		place++;
+	if (place == devmgr_system.engines.length)
+		devmgr_system.engines ~= null;
+	const id = cast(uint)place + 1;
 	printf("DevMgr: we have a new engine, cap = 0x%x, id = %u\n", asc.cap.id, id);
-	devmgr_system.engines ~= new engine(id, new IPC(asc.cap));
+	devmgr_system.engines[place] = new engine(id, new IPC(asc.cap), asc.rights);
 }
 
 /// An engine wants a driver
 void findForEngine(ref const devmgr_find_class defc, cap_id from)
 {
 	engine e = devmgr_system.engines.find(defc.id);
-	if (e is null || e.ipc.cap != from)
+	if (e is null || e.ipc is null || e.ipc.cap != from)
 	{
 		printf("DevMgr: bad engine to find a driver for\n");
 		return;
@@ -186,9 +213,17 @@ void addOwnDevice(ref const devmgr_driver_add_device ddad, cap_id from)
 		printf("DevMgr: bad device\n");
 		return;
 	}
-	auto dev = new device(cast(uint)devmgr_system.devices.length + 1, d, ddad.Did, cast(uint)d.devs.length + 1);
-	devmgr_system.devices ~= dev;
+	device dev;
+	foreach (other; devmgr_system.devices)
+		if (!other.exists && other.keeper is d && other.busid == ddad.Did)
+			dev = other; // (it had this before it was restarted)
+	if (dev is null)
+	{
+		dev = new device(cast(uint)devmgr_system.devices.length + 1, d, ddad.Did);
+		devmgr_system.devices ~= dev;
+	}
 	d.devs ~= dev;
+	dev.driverHas(d, cast(uint)d.devs.length);
 	printf("DevMgr: '%.*s' has a device of its own (0x%x) given id %u\n", cast(int)d.name.length, d.name.ptr, ddad.Did, dev.id);
 	devmgr_driver_add_device answer = ddad;
 	answer.DMid = dev.id;
@@ -208,6 +243,69 @@ void getInfo(ref const devmgr_device_get_info ddgi, cap_id from)
 		printf("DevMgr: Couldn't ask about it\n");
 }
 
+/// loader couldn't start a driver again
+void notStarted(ref const devmgr_driver_over ddo, cap_id from)
+{
+	string name = nameIn(ddo.name);
+	if (loader is null || loader.cap != from)
+		return;
+	foreach (d; devmgr_system.drivers)
+		if (d.file == name && d.state == devmgr_driver_state.starting)
+			d.failed();
+}
+
+/// The engine that a cap's for, if there is one
+engine engineOf(cap_id cap)
+{
+	foreach (e; devmgr_system.engines)
+		if (e.ipc !is null && e.ipc.cap == cap)
+			return e;
+	return null;
+}
+
+/// A program wants to know about a driver
+void aboutDriver(ref const devmgr_driver_about dda, cap_id from)
+{
+	auto answer = packet!devmgr_driver_about(DEVMGR_DRIVER_ABOUT);
+	answer.id = dda.id;
+	if (driver d = devmgr_system.drivers.find(dda.id))
+		d.describe(answer);
+	if (engine e = engineOf(from))
+		e.send(answer);
+}
+
+/// Or to restart one
+void restartDriver(ref const devmgr_driver_restart ddr, cap_id from)
+{
+	engine e = engineOf(from);
+	string name = nameIn(ddr.name);
+	if (e is null)
+		return;
+	devmgr_driver_restart answer = ddr;
+	answer.status = devmgr_restart_status.no_driver;
+	if ((e.rights & AUTH_RIGHT_DRIVERS) == 0)
+		answer.status = devmgr_restart_status.not_allowed;
+	else
+		foreach (d; devmgr_system.drivers)
+			if (d.isCalled(name))
+			{
+				answer.status = devmgr_restart_status.ok;
+				d.restart();
+				break;
+			}
+	e.send(answer);
+}
+
+/// Something that we talked to has ended
+void gone(cap_id who)
+{
+	foreach (d; devmgr_system.drivers)
+		if (d.ipc !is null && d.ipc.cap == who)
+			return d.ended();
+	if (engine e = engineOf(who))
+		e.gone();
+}
+
 /// Deal with a message, who it's from, and the caps that came with it
 void doPacket(cap_id from, void[] message, const cap_id[] caps)
 {
@@ -216,7 +314,7 @@ void doPacket(cap_id from, void[] message, const cap_id[] caps)
 	{
 		case DEVMGR_ADD_DRIVER:
 			if (auto dad = packetIn!devmgr_add_driver(message))
-				return addDriver(*dad, caps[0]);
+				return addDriver(*dad, from, caps[0]);
 			break;
 		case DEVMGR_ADD_BUS:
 			if (auto dab = packetIn!devmgr_add_bus(message))
@@ -262,6 +360,18 @@ void doPacket(cap_id from, void[] message, const cap_id[] caps)
 			if (auto defc = packetIn!devmgr_find_class(message))
 				return findForEngine(*defc, from);
 			break;
+		case DEVMGR_DRIVER_OVER:
+			if (auto ddo = packetIn!devmgr_driver_over(message))
+				return notStarted(*ddo, from);
+			break;
+		case DEVMGR_DRIVER_ABOUT:
+			if (auto dda = packetIn!devmgr_driver_about(message))
+				return aboutDriver(*dda, from);
+			break;
+		case DEVMGR_DRIVER_RESTART:
+			if (auto ddr = packetIn!devmgr_driver_restart(message))
+				return restartDriver(*ddr, from);
+			break;
 		default:
 			printf("DevMgr: Packet is about 0x%x, from 0x%x, first cap = 0x%x\n", type, from.id, caps[0].id);
 			return;
@@ -280,7 +390,9 @@ int main()
 		cap_id from;
 		cap_id[10] caps;
 		size_t s = listener.recv(from, data, caps);
-		if (s > 0) // (it doesn't wait yet)
+		if (s > 0)
 			doPacket(from, data[0 .. s], caps);
+		else if (from.id != 0) // (or it didn't wait)
+			gone(from);
 	}
 }

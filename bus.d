@@ -13,6 +13,7 @@ class bus
 	const uint Did; // the driver's id for it
 	string name;
 	driver driv;
+	bool here = true; // (false: its driver has ended, and hasn't found it again yet)
 
 	this(uint id, uint Did, string name, driver driv)
 	{

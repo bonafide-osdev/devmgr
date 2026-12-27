@@ -11,6 +11,7 @@ public import classname : classname;
 public import device : device;
 public import driver : driver, dsort, dv;
 public import engine : engine;
+import os.ipc : IPC;
 
 enum TYPE { none, bus, type, subtype }
 
@@ -25,6 +26,9 @@ struct devmgr_system_c
 }
 
 __gshared devmgr_system_c devmgr_system;
+
+/// Who starts drivers: the first to tell us about one
+__gshared IPC loader;
 
 /// What has this id (null if nothing does)
 T find(T)(T[] all, uint id)
