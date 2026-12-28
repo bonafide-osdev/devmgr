@@ -214,7 +214,7 @@ void addEngine(ref const auth_service_cap asc, cap_id from)
 		devmgr_system.engines ~= null;
 	const id = cast(uint)place + 1;
 	printf("DevMgr: we have a new engine, cap = 0x%x, id = %u\n", asc.cap.id, id);
-	devmgr_system.engines[place] = new engine(id, new IPC(asc.cap), asc.rights);
+	devmgr_system.engines[place] = new engine(id, new IPC(asc.cap), asc.user, asc.rights);
 }
 
 /// An engine wants a driver

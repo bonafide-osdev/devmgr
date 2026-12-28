@@ -17,13 +17,15 @@ class engine
 {
 	const uint id; // id assigned by DevMgr
 	IPC ipc; // how to contact (null: it has gone)
-	const uint rights; // what its user's allowed to do (AUTH_RIGHT_*)
+	const uint user; // whose it is (0: it's part of the system)
+	const uint rights; // what they're allowed to do (AUTH_RIGHT_*)
 	private devmgr_find_class[] wanted; // what it's waiting for a driver for
 
-	this(uint id, IPC ipc, uint rights)
+	this(uint id, IPC ipc, uint user, uint rights)
 	{
 		this.id = id;
 		this.ipc = ipc;
+		this.user = user;
 		this.rights = rights;
 		// Tell it who it is
 		auto dae = packet!devmgr_add_engine(DEVMGR_ADD_ENGINE);
@@ -49,13 +51,14 @@ class engine
 		send(ddl);
 	}
 
-	/// It wants a driver: give it one, or remember that (if it says to wait)
+	/// It wants a driver: give it one, or remember that (if it says to wait). Users' programs can't have
+	/// any: a disk's driver doesn't know who can read what
 	void want(ref const devmgr_find_class defc)
 	{
-		if (give(defc))
+		if (user == 0 && give(defc))
 			return;
 		devmgr_find_class answer = defc;
-		if (defc.wait)
+		if (user == 0 && defc.wait)
 			wanted ~= answer;
 		else
 			send(answer);
