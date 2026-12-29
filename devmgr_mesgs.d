@@ -27,6 +27,7 @@ enum DEVMGR_BUS_REMOVE_DEVICE = 0xDB6D;
 enum DEVMGR_BUS_CONNECT = 0xDBC0;
 enum DEVMGR_DEVICE_CONNECT = 0xDDC0;
 enum DEVMGR_DEVICE_GONE = 0xDD60;
+enum DEVMGR_DEVICE_RESET = 0xDDE5;
 
 // (these are auth's, from auth/auth.h)
 enum AUTH_ADD_SERV = 0xAA5;
@@ -155,7 +156,7 @@ struct devmgr_device_get_info
 	devmgr_bus_get_info_part info;
 }
 
-/// (DEVMGR_DEVICE_GONE is one of these too)
+/// (DEVMGR_DEVICE_GONE and DEVMGR_DEVICE_RESET are these too)
 struct devmgr_device_connect
 {
 	devmgr_packet header;
@@ -192,7 +193,7 @@ struct devmgr_driver_lost
 	uint driver;
 }
 
-enum devmgr_over : uint { none, end, forget, again }
+enum devmgr_over : uint { none, end, forget, again, unused }
 
 struct devmgr_driver_over
 {

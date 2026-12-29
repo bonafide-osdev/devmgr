@@ -31,6 +31,7 @@ class device
 	bool connected; // is there something using device already ?
 	driver keeper; // its driver has ended, and this is for when it's back. (Nothing else can have it)
 	bool stopping; // its bus is stopping it, before that
+	driver[] writesTo; // drivers that have ended, whose memory it could write to until it's reset
 	bool found = true; // (false: its bus's driver has been started again, and hasn't found it yet)
 	bool needsBus; // its driver talks to its bus's
 	private bool connecting; // its driver wants to talk to its bus's, when that's back
@@ -127,6 +128,15 @@ class device
 		driv.send(ddc, caps[0 .. 1]);
 	}
 
+	/// It's been reset (or it's gone), so it can't be using the memory of a driver that's ended
+	void wasReset()
+	{
+		driver[] were = writesTo;
+		writesTo = null;
+		foreach (d; were)
+			d.memoryUnused();
+	}
+
 	/// It's been unplugged
 	void remove()
 	{
@@ -140,6 +150,7 @@ class device
 		driv = null;
 		driver waiting = keeper;
 		keeper = null;
+		wasReset();
 		if (waiting !is null) // (it's not needed for that to start again)
 			waiting.deviceStopped();
 	}
@@ -189,8 +200,14 @@ class device
 		{
 			case devmgr_info_type.off:
 				stopping = false;
-				if (keeper !is null)
-					keeper.deviceStopped();
+				if (keeper is null)
+					break;
+				bool known;
+				foreach (d; writesTo)
+					known = known || d is keeper;
+				if (dbgi.info.start != 0 && !known)
+					writesTo ~= keeper;
+				keeper.deviceStopped();
 				break;
 			case devmgr_info_type.vendev:
 				venid = cast(uint)dbgi.info.start;

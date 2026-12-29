@@ -134,7 +134,18 @@ class driver
 		wished = false;
 		state = devmgr_driver_state.starting;
 		if (!tellLoader(devmgr_over.again))
-			failed();
+			return failed();
+		memoryUnused();
+	}
+
+	/// If none of the devices can be using the memory of the ones that have ended, anything can have it
+	void memoryUnused()
+	{
+		foreach (d; devmgr_system.devices)
+			foreach (w; d.writesTo)
+				if (w is this)
+					return;
+		tellLoader(devmgr_over.unused);
 	}
 
 	/// It won't be back, unless someone asks
@@ -149,6 +160,7 @@ class driver
 		state = how;
 		wished = false;
 		tellLoader(devmgr_over.forget);
+		memoryUnused();
 		if (user !is null)
 			user.lost(this);
 		user = null;

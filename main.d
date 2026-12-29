@@ -268,6 +268,17 @@ void getInfo(ref const devmgr_device_get_info ddgi, cap_id from)
 		printf("DevMgr: Couldn't ask about it\n");
 }
 
+/// A driver has reset one of its devices
+void deviceReset(ref const devmgr_device_connect ddr, cap_id from)
+{
+	driver d = sender(ddr.id.DMD, from);
+	device dev = d is null ? null : d.devs.find(ddr.Did);
+	if (dev is null)
+		printf("DevMgr: bad device to have reset\n");
+	else
+		dev.wasReset();
+}
+
 /// loader couldn't start a driver again
 void notStarted(ref const devmgr_driver_over ddo, cap_id from)
 {
@@ -360,6 +371,10 @@ void doPacket(cap_id from, void[] message, const cap_id[] caps)
 		case DEVMGR_DEVICE_CONNECT:
 			if (auto ddc = packetIn!devmgr_device_connect(message))
 				return connectDevice(*ddc, from);
+			break;
+		case DEVMGR_DEVICE_RESET:
+			if (auto ddr = packetIn!devmgr_device_connect(message))
+				return deviceReset(*ddr, from);
 			break;
 		case DEVMGR_DRIVER_SET_INFO:
 			if (auto ddsi = packetIn!devmgr_driver_set_info(message))
